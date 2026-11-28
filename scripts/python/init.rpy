@@ -670,7 +670,7 @@ init python in v1FNaSR:
                     debug.add_element(df, group="Enemy")
 
                     try:
-                        enemy.update = timed(color_text("Enemy.{}.update".format(enemy.tag), enemy.color), budget=lambda: 1.0 / require_system("cycle").fps_controller.target_fps, log_every=1)(enemy.update)
+                        enemy.update = timed(color_text("Enemy.{}.update".format(enemy.tag), enemy.color), budget=lambda: 1.0 / require_system("cycle").fps_controller.target_fps, log_every=require_system("cycle").fps_controller.target_fps)(enemy.update)
                     except:
                         log.error("error set timed for {}".format(enemy.tag))
 

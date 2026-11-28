@@ -676,6 +676,34 @@ init -4 python in v1FNaSR:
             msg = "{}-{}".format(start_location_id, end_location_id)
             super(PathGenerateError, self).__init__(msg)
     
+    def create_button(image, size_button, action, w_scale=1.25, h_scale=2.0):
+        button_width = int(size_button[0] * w_scale)
+        button_height = int(size_button[1] * h_scale)
+
+        child = renpy.display.layout.Fixed(
+            xsize=button_width,
+            ysize=button_height
+        )
+
+        child.add(renpy.display.transform.Transform(
+            image,
+            xalign=0.5,
+            yalign=0.5
+        ))
+
+        return renpy.display.behavior.Button(
+            child=child,
+            action=action,
+            style="button",
+            background=None,
+            xsize=button_width,
+            ysize=button_height,
+            xpadding=0,
+            ypadding=0,
+            xmargin=0,
+            ymargin=0
+        )
+
 init python in v1FNaSR:
     audio.register_channel("screamer", "sound", loop=False)
     audio.register_channel("signal", "sound", loop=True)

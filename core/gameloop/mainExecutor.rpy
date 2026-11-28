@@ -126,6 +126,7 @@ init -6 python in v1FNaSR:
                     raise
                 except Exception as exc:
                     future._set_exception(exc)
+                    log.error("main_executor | run_pending")
                 except BaseException as exc:
                     future._set_interrupted(exc)
                     raise

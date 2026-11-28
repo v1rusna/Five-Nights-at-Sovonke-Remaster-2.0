@@ -46,10 +46,10 @@ init python in v1FNaSR:
             ),
             TextSegment(
                 "Что я имею ввиду?",
-                pause=4,
+                pause=3,
                 decay_time=0.5,
                 appearance_time=0.4,
-                lifetime=5,
+                lifetime=4,
                 align=(0.5, 0.4)
             ),
             TextSegment(

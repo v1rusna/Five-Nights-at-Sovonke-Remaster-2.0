@@ -223,7 +223,7 @@ init -1 python in v1FNaSR:
             else:
                 self.open_tablet()
 
-        @timed("player.update", budget=lambda: 1.0 / max(require_system("cycle").fps_controller.target_fps, 1.0), log_every=1)
+        @timed("player.update", budget=lambda: 1.0 / max(require_system("cycle").fps_controller.target_fps, 1.0), log_every=require_system("cycle").fps_controller.target_fps)
         def update(self, dt):
             if self._died:
                 return

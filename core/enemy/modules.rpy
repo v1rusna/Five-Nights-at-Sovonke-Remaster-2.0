@@ -4,6 +4,7 @@ init -2 python in v1FNaSR:
     import math as _math
     import random as _random
     import weakref as _weakref
+    import bisect as _bisect
 
     audio.register_channel("enemy_channel", "sound", loop=False)
     audio.register_channel("enemy_footsteps_channel", "sound", loop=False)
@@ -2067,7 +2068,7 @@ init -2 python in v1FNaSR:
             self,
             enemy_screamer,
             interval=5.0,
-            change=0.1,
+            change=0.5,
             call_time=12.0,
             cooldown=10,
             image_button=None,
@@ -2076,6 +2077,8 @@ init -2 python in v1FNaSR:
             call_phone_sound=None,
             answer_phone_sound=None,
             call_phone_channel="enemy_call_phone_channel",
+            w_scale=1.25,
+            h_scale=2.0,
             **kwargs
         ):
             super(EnemyCallAggressiveModule, self).__init__(**kwargs)
@@ -2109,13 +2112,21 @@ init -2 python in v1FNaSR:
             check.expect_type(call_phone_sound, is_string, "call_phone_sound", "строкой")
             check.expect_type(answer_phone_sound, is_string, "answer_phone_sound", "строкой")
             check.expect_type(call_phone_channel, is_string, "call_phone_channel", "строкой")
+            check.expect_type(w_scale, is_number, "w_scale", "числом")
+            check.expect_type(h_scale, is_number, "h_scale", "числом")
 
             self._key = self.KEY
             self._button_image = build_transform(image_button, alpha=alpha_button, width=int(size_button[0]), height=int(size_button[1]))
-            self._button = renpy.display.behavior.ImageButton(
-                idle_image=self._button_image,
-                clicked=renpy.store.Function(self.answer_phone)
+
+            vp = ViewportManager.current()
+            self._button = create_button(
+                self._button_image,
+                (int(vp.scale_scalar(size_button[0])), int(vp.scale_scalar(size_button[1]))),
+                renpy.store.Function(self.answer_phone),
+                w_scale=float(w_scale),
+                h_scale=float(h_scale),
             )
+
             self._button_transform = renpy.display.transform.Transform(
                 child=self._button,
                 xpos=_random.randint(0, renpy.config.screen_width),
@@ -2196,7 +2207,7 @@ init -2 python in v1FNaSR:
             if not player.has_tablet and not player.has_bulb:
                 return
 
-            if self._current_cooldown >= 0:
+            if self._current_cooldown > 0:
                 self._current_cooldown = max(0.0, self._current_cooldown - dt)
                 return
 
@@ -2259,6 +2270,10 @@ init -2 python in v1FNaSR:
                 self._hide_button()
                 return
 
+            if player.is_open_tablet:
+                self._hide_button()
+                return
+
             self._show_button()
 
         def _show_button(self):
@@ -2291,20 +2306,53 @@ init -2 python in v1FNaSR:
             else:
                 self.answer_phone()
 
+        def _weighted_edge_coord(self, min_val, max_val, power=2.0, step=1):
+            min_val = int(min_val)
+            max_val = int(max_val)
+            step = max(1, int(step))
+
+            if max_val <= min_val:
+                return int((min_val + max_val) / 2.0)
+
+            center = (min_val + max_val) / 2.0
+            half_span = max((max_val - min_val) / 2.0, 1.0)
+
+            candidates = range(min_val, max_val + 1, step)
+            if not candidates:
+                return int(center)
+
+            cum_weights = []
+            total = 0.0
+            for val in candidates:
+                norm_dist = abs(val - center) / half_span
+                weight = norm_dist ** power
+                if weight < 0.01:
+                    weight = 0.01
+                total += weight
+                cum_weights.append(total)
+
+            r = _random.random() * total
+            idx = _bisect.bisect_right(cum_weights, r)
+            if idx >= len(candidates):
+                idx = len(candidates) - 1
+            return candidates[idx]
+
         def _set_button_pos(self, xpos=None, ypos=None):
             sw = renpy.config.screen_width
             sh = renpy.config.screen_height
 
-            if xpos is None:
-                xpos = _random.randint(int(sw * 0.1), int(sw * 0.9))
-            if ypos is None:
-                ypos = _random.randint(int(sh * 0.1), int(sh * 0.9))
+            min_x, max_x = int(sw * 0.1), int(sw * 0.9)
+            min_y, max_y = int(sh * 0.1), int(sh * 0.9)
 
-            self._button_transform.xpos = xpos
-            self._button_transform.ypos = ypos
-            self._button_transform.update()
+            if xpos is None:
+                xpos = self._weighted_edge_coord(min_x, max_x, power=2.0, step=4)
+            if ypos is None:
+                ypos = self._weighted_edge_coord(min_y, max_y, power=2.0, step=4)
+
+            self._button_transform = renpy.display.transform.Transform(child=self._button, xpos=xpos, ypos=ypos)
 
         def get_debug_list_texts(self, enemy_context):
+            bt = self._button_transform
             info = [
                 "interval: {}/{}".format(self._accumulated_time, self._interval),
                 "change: {}".format(self._change),
@@ -2312,6 +2360,7 @@ init -2 python in v1FNaSR:
                 "is call: {}".format(self._is_call),
                 "delayed call: {}".format(self._delayed_call),
                 "show button: {}".format(self._is_show_button),
+                "button pos: x={}, y={}".format(bt.xpos, bt.ypos),
             ]
             if self._is_call:
                 info.append("call time: {}/{}".format(self._current_call_time, self._call_time))
@@ -2324,7 +2373,7 @@ init -2 python in v1FNaSR:
                 return
 
             main_executor.submit(audio.stop, self._call_phone_channel)
-            main_executor.submit(visual.hide, self._key, layer="screens")
+            self._hide_button()
 
         def _unpaused(self):
             if not self._is_call:

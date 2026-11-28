@@ -107,7 +107,7 @@ init python in v1FNaSR:
                 if self._current_time >= self._target_time:
                     tutorial_text_blocks[1].start()
                     self._current_time = 0.0
-                    self._target_time = 18.0
+                    self._target_time = 17.0
                     self._flags["stage"] = 2
             elif stage == 2:
                 self._current_time += dt
