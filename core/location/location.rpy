@@ -839,6 +839,7 @@ init python in v1FNaSR:
                 iter_locations = tuple(iter_values(self._locations))
             return iter(iter_locations)
 
+
     class LocationsHandler(GameObject):
         def reset(self):
             ls = require_system("location")
@@ -874,6 +875,16 @@ init python in v1FNaSR:
 
     del _v1_location_info_FNaSR
     del _dsp
+
+
+
+
+
+
+
+
+
+
 
 
 

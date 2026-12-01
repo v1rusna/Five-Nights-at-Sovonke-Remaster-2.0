@@ -125,7 +125,7 @@ init -1 python in v1FNaSR:
             if align is None:
                 align = (_random.uniform(0.2, 0.8), _random.uniform(0.2, 0.8))
 
-            self.text = str(text)
+            self.text = to_text(text)
             self.align = align
             self.rotate = rotate
 

@@ -5,11 +5,13 @@ init -2 python in v1FNaSR:
     import random as _random
     import weakref as _weakref
     import bisect as _bisect
+    import threading as _threading
 
     audio.register_channel("enemy_channel", "sound", loop=False)
     audio.register_channel("enemy_footsteps_channel", "sound", loop=False)
     audio.register_channel("enemy_agitation_channel", "sound", loop=False)
     audio.register_channel("enemy_call_phone_channel", "sound", loop=False)
+    audio.register_channel("enemy_noise_channel", "sound", loop=True)
 
     class FactorsMoveModule:
         @staticmethod
@@ -2054,7 +2056,7 @@ init -2 python in v1FNaSR:
     class EnemyCallAggressiveModule(EnemyModule):
         __slots__ = (
             "_enemy_screamer", "_button_image", "_button", "_key",
-            "_interval", "_change", "_call_time", "_current_call_time",
+            "_interval", "_chance", "_call_time", "_current_call_time",
             "_is_call", "_delayed_call", "_target_location_id", "_player",
             "_call_phone_sound", "_answer_phone_sound", "_call_phone_channel",
             "_is_show_button", "_cooldown", "_current_cooldown", "_button_transform",
@@ -2068,7 +2070,7 @@ init -2 python in v1FNaSR:
             self,
             enemy_screamer,
             interval=5.0,
-            change=0.5,
+            chance=0.1,
             call_time=12.0,
             cooldown=10,
             image_button=None,
@@ -2094,8 +2096,8 @@ init -2 python in v1FNaSR:
             check.expect_type(enemy_screamer, lambda value: isinstance(value, EnemyScreamer), "enemy_screamer", "'EnemyScreamer'")
             check.expect_type(interval, is_number, "interval", "числом")
             check.expect_value(interval, lambda value: value >= 0.1, "interval", "больше или равным 0.1")
-            check.expect_type(change, is_number, "change", "числом")
-            check.expect_value(change, lambda value: value >= self.MIN_CHANGE and value <= 1.0, "change", "в диапазоне от {} до 1.0".format(self.MIN_CHANGE))
+            check.expect_type(chance, is_number, "chance", "числом")
+            check.expect_value(chance, lambda value: value >= self.MIN_CHANGE and value <= 1.0, "chance", "в диапазоне от {} до 1.0".format(self.MIN_CHANGE))
             check.expect_type(call_time, is_number, "call_time", "числом")
             check.expect_value(call_time, lambda value: value >= 0.1, "call_time", "больше или равным 0.1")
             check.expect_type(cooldown, is_strict_integer, "cooldown", "целым числом")
@@ -2136,7 +2138,7 @@ init -2 python in v1FNaSR:
             self._enemy_screamer = enemy_screamer
 
             self._setattr("_interval", float(interval))
-            self._setattr("_change", float(change))
+            self._setattr("_chance", float(chance))
             self._setattr("_call_time", float(call_time))
             self._setattr("_current_call_time", 0.0)
             self._setattr("_is_call", False)
@@ -2220,7 +2222,7 @@ init -2 python in v1FNaSR:
 
             self._accumulated_time += dt
             while self.interval(self._interval):
-                if self.change():
+                if self.chance():
                     if player.is_moving:
                         self._delayed_call = True
                         return
@@ -2228,8 +2230,8 @@ init -2 python in v1FNaSR:
                     self.sync_state(context)
                     return
 
-        def change(self):
-            return _random.random() <= self._change
+        def chance(self):
+            return _random.random() <= self._chance
 
         def call_phone(self):
             if self._is_call:
@@ -2355,7 +2357,7 @@ init -2 python in v1FNaSR:
             bt = self._button_transform
             info = [
                 "interval: {}/{}".format(self._accumulated_time, self._interval),
-                "change: {}".format(self._change),
+                "chance: {}".format(self._chance),
                 "cooldown: {}/{}".format(self._current_cooldown, self._cooldown),
                 "is call: {}".format(self._is_call),
                 "delayed call: {}".format(self._delayed_call),
@@ -2386,7 +2388,374 @@ init -2 python in v1FNaSR:
                     self.sync_state(context)
 
 
+    class EnemyNoiseModule(EnemyModule):
+        __slots__ = (
+            "_enemy_screamer", "_location_id", "_interval", "_chance",
+            "_cooldown", "_current_cooldown", "_max_noise_sources",
+            "_noise_sources", "_noise_level", "_current_time", "_kill_count",
+            "_is_play", "_image_button", "_button_align", "_xysize_button",
+            "_text_align", "_noise_sound", "_noise_channel",
+            "_text_noise_level", "_player", "_key_ui_text",
+            "_is_show_ui_text", "_is_show_ui_button", "_lock",
+        )
 
+        KEY_NOISE_TEXT = "v1_enemy_noise_module_text_%s_FNaSR"
+        KEY_BOISE_BUTTON = "v1_enemy_noise_module_button_%s_%s_FNaSR"
+
+        NOISE_MAX = 100
+        NOISE_MIN = 0
+        KILL_COUNT_MAX = 5
+        NOISE_STEP = 1
+
+        def __init__(
+            self,
+            enemy_screamer,
+            spawn_location_id,
+            interval=4.0,
+            chance=0.1,
+            cooldown_spawn=10,
+            max_noise_sources=1,
+            image_button=None,
+            button_align=(0.2, 0.89),
+            xysize_button=(145, 30),
+            text_align=(0.2, 0.89),
+            noise_sound=None,
+            noise_channel="enemy_noise_channel",
+            **kwargs
+        ):
+            super(EnemyNoiseModule, self).__init__(**kwargs)
+
+            check.expect_type(enemy_screamer, lambda value: isinstance(value, EnemyScreamer), "enemy_screamer", "'EnemyScreamer'")
+
+            spawn_location_id = LocationTools.normalize_id(spawn_location_id)
+
+            check.expect_type(interval, is_number, "interval", "числом")
+            check.expect_value(interval, lambda value: value >= 0.1, "interval", "больше или равным 0.1")
+
+            check.expect_type(chance, is_number, "chance", "числом")
+            check.expect_value(chance, lambda value: 0.0 < value <= 1.0, "chance", "в диапазоне от 0.0 до 1.0")
+
+            check.expect_type(cooldown_spawn, is_strict_integer, "cooldown_spawn", "целым числом")
+            check.expect_value(cooldown_spawn, lambda value: value >= 0, "cooldown_spawn", "больше или равным нулю")
+
+            check.expect_type(max_noise_sources, is_strict_integer, "max_noise_sources", "целым числом")
+            check.expect_value(max_noise_sources, lambda value: value >= 1, "max_noise_sources", "больше или равным единице")
+
+            check.expect_type(button_align, lambda value: isinstance(value, (list, tuple)), "button_align", "списком или кортежем")
+            check.expect_value(button_align, lambda value: len(value) == 2, "button_align", "из 2 элементов")
+            for i in range(2):
+                check.expect_type(button_align[i], is_number, "button_align[{}]".format(i), "числом")
+                check.expect_value(button_align[i], lambda value: 0.0 <= value <= 1.0, "button_align[{}]".format(i), "в диапазоне от 0.0 до 1.0")
+
+            check.expect_type(text_align, lambda value: isinstance(value, (list, tuple)), "text_align", "списком или кортежем")
+            check.expect_value(text_align, lambda value: len(value) == 2, "text_align", "из 2 элементов")
+            for i in range(2):
+                check.expect_type(text_align[i], is_number, "text_align[{}]".format(i), "числом")
+                check.expect_value(text_align[i], lambda value: 0.0 <= value <= 1.0, "text_align[{}]".format(i), "в диапазоне от 0.0 до 1.0")
+
+            check.expect_type(xysize_button, lambda value: isinstance(value, (list, tuple)), "xysize_button", "списком или кортежем")
+            check.expect_value(xysize_button, lambda value: len(value) == 2, "xysize_button", "из 2 элементов")
+            for i in range(2):
+                check.expect_type(xysize_button[i], is_strict_integer, "xysize_button[{}]".format(i), "целым числом")
+                check.expect_value(xysize_button[i], lambda value: value >= 1, "xysize_button[{}]".format(i), "положительным")
+
+            if image_button is None:
+                image_button = resources.images.other["Mute_Button"]
+            if noise_sound is None:
+                noise_sound = resources.sounds.music["Mute_Button"]
+
+            check.expect_type(image_button, is_string, "image_button", "строкой")
+            check.expect_type(noise_sound, is_string, "noise_sound", "строкой")
+            check.expect_type(noise_channel, is_string, "noise_channel", "строкой")
+
+            self._setattr("_enemy_screamer", enemy_screamer)
+            self._setattr("_location_id", spawn_location_id)
+            self._setattr("_interval", float(interval))
+            self._setattr("_chance", float(chance))
+            self._setattr("_cooldown", int(cooldown_spawn))
+            self._setattr("_current_cooldown", float(cooldown_spawn))
+            self._setattr("_max_noise_sources", max_noise_sources)
+            self._setattr("_noise_sources", dict())
+            self._setattr("_noise_level", self.NOISE_MIN)
+            self._setattr("_current_time", 0.0)
+            self._setattr("_kill_count", self.KILL_COUNT_MAX)
+            self._setattr("_is_play", False)
+
+            self._setattr("_image_button", image_button)
+            self._setattr("_button_align", tuple(button_align))
+            self._setattr("_xysize_button", tuple(xysize_button))
+            self._setattr("_text_align", tuple(text_align))
+            self._setattr("_noise_sound", noise_sound)
+            self._setattr("_noise_channel", noise_channel)
+
+            self._setattr("_text_noise_level", None)
+            self._setattr("_player", None)
+            self._setattr("_key_ui_text", None)
+            self._setattr("_is_show_ui_text", False)
+            self._setattr("_is_show_ui_button", set())
+
+            self._lock = _threading.RLock()
+
+        @property
+        def location_id(self):
+            return self._location_id
+
+        @property
+        def interval(self):
+            return self._interval
+
+        @property
+        def chance(self):
+            return self._chance
+
+        @property
+        def cooldown(self):
+            return self._cooldown
+
+        @property
+        def max_noise_sources(self):
+            return self._max_noise_sources
+
+        @property
+        def noise_level(self):
+            return self._noise_level
+
+        @property
+        def kill_count(self):
+            return self._kill_count
+
+        @property
+        def there_is_source_noise(self):
+            with self._lock:
+                return bool(self._noise_sources)
+
+        def on_include(self, enemy):
+            context = enemy.context
+
+            if "player_manager" not in context:
+                context.remember("player_manager", require_system("player"))
+
+            if "location_system" not in context:
+                context.remember("location_system", require_system("location"))
+
+            if "cycle" not in context:
+                context.remember("cycle", require_system("cycle"))
+
+        def start(self, context):
+            self._player = context.player_manager.current_player
+            self._key_ui_text = self.KEY_NOISE_TEXT % context.enemy.tag
+            self._text_noise_level = self._create_noise_level_text()
+            if context.get("is_player_dead") is None:
+                context.is_player_dead = False
+
+        def update(self, context, dt):
+            if context.is_player_dead:
+                return
+
+            self._update_noise_level(context, dt)
+            self._sync_sound()
+            self._sync_ui()
+
+            if self._current_cooldown > 0:
+                self._current_cooldown = max(0.0, self._current_cooldown - dt)
+                return
+
+            self._accumulated_time += dt
+            while self.interval(self._interval):
+                with self._lock:
+                    if len(self._noise_sources) >= self._max_noise_sources:
+                        return
+                if self.chance():
+                    if self._spawn_noise_source(context)
+                        return
+
+        def chance(self):
+            return _random.random() <= self._chance
+
+        def _update_noise_level(self, context, dt):
+            self._current_time += dt
+
+            while self._current_time >= 1.0:
+                self._current_time -= 1.0
+
+                old_level = self._noise_level
+
+                if self.there_is_source_noise:
+                    self._noise_level = min(self.NOISE_MAX, self._noise_level + self.NOISE_STEP)
+                else:
+                    self._noise_level = max(self.NOISE_MIN, self._noise_level - self.NOISE_STEP)
+
+                self._update_kill_count(context)
+                if context.is_player_dead:
+                    return
+
+                if self._noise_level != old_level:
+                    self._update_noise_text()
+
+        def _update_kill_count(self, context):
+            if self._noise_level >= self.NOISE_MAX:
+                self._kill_count -= 1
+            else:
+                self._kill_count = min(self.KILL_COUNT_MAX, self._kill_count + 1)
+
+            if self._kill_count <= 0:
+                self._kill_player(context, self._player)
+
+        def _sync_sound(self):
+            with self._lock:
+                should_play = bool(self._noise_sources)
+
+                if should_play == self._is_play:
+                    return
+
+                self._is_play = should_play
+
+                if should_play:
+                    main_executor.submit(audio.play, self._noise_sound, self._noise_channel, fadein=1, loop=True)
+                else:
+                    main_executor.submit(audio.stop, self._noise_channel)
+
+        def _sync_ui(self):
+            player = self._player
+            player_location = player.current_location
+
+            if player_location is None:
+                self._hide_noise_text()
+                self._hide_all_noise_buttons()
+                return
+
+            if player_location.id == self._location_id:
+                self._show_noise_text()
+            else:
+                self._hide_noise_text()
+
+            self._sync_noise_buttons(player)
+
+        def _sync_noise_buttons(self, player):
+            desired = {}
+
+            if player.is_open_tablet:
+                for location_id in Tablet.get_visible_ids(player):
+                    with self._lock:
+                        data = self._noise_sources.get(location_id)
+                    if data is not None:
+                        desired[data[1]] = data[0]
+
+            current_keys = set(self._is_show_ui_button)
+            desired_keys = set(desired)
+
+            for key in current_keys - desired_keys:
+                self._hide_noise_button(key)
+
+            for key, button in iter_items(desired):
+                self._show_noise_button(key, button)
+
+        def _spawn_noise_source(self, context):
+            with self._lock:
+                cameras = [location for location in context.location_system if location.camera is not None and location.id not in self._noise_sources]
+                if not cameras:
+                    return False
+
+            target_location = _random.choice(cameras)
+            button = self._create_noise_level_button(target_location.id)
+            key = self.KEY_BOISE_BUTTON % (context.enemy.tag, target_location.id)
+
+            with self._lock:
+                self._noise_sources[target_location.id] = (button, key)
+            self._current_cooldown = float(self._cooldown)
+
+            return True
+
+        def _destroy_noise_source(self, location_id):
+            with self._lock:
+                self._noise_sources.pop(location_id, None)
+            self._sync_sound()
+            self._sync_ui()
+
+        def _create_noise_level_text(self):
+            return renpy.display.transform.Transform(
+                child=renpy.store.Text(
+                    self._noise_text(),
+                    style="v1_text_24_style_FNaSR"
+                ),
+                xalign=self._text_align[0],
+                yalign=self._text_align[1]
+            )
+
+        def _noise_text(self):
+            return "Шум: {}/{}".format(self.noise_level, self.NOISE_MAX)
+
+        def _update_noise_text(self):
+            self._hide_noise_text()
+            self._text_noise_level = self._create_noise_level_text()
+            self._is_show_ui_text = False
+            self._sync_ui()
+
+        def _create_noise_level_button(self, location_id):
+            return renpy.display.transform.Transform(
+                child=renpy.store.ImageButton(
+                    idle_image=build_transform(self._image_button, width=self._xysize_button[0], height=self._xysize_button[1]),
+                    clicked=renpy.store.Function(self._destroy_noise_source, location_id)
+                ),
+                xalign=self._button_align[0],
+                yalign=self._button_align[1]
+            )
+
+        def _kill_player(self, context, player):
+            with self._lock:
+                self._noise_sources.clear()
+            self._sync_sound()
+
+            if player.try_kill():
+                context.is_player_dead = True
+                self._hide_noise_text()
+                self._hide_all_noise_buttons()
+                GlobalState.set_if_absent("OpponentKilledPlayer", (context.enemy.tag, self._enemy_screamer, require_system("time").get_time(),))
+                context.cycle.request_transition("v1_night_screamer_label_FNaSR")
+            else:
+                self._noise_level = self.NOISE_MIN
+                self._current_cooldown = float(self._cooldown)
+                self._kill_count = self.KILL_COUNT_MAX
+                self._update_noise_text()
+
+        def _show_noise_text(self):
+            if self._is_show_ui_text:
+                return
+            self._is_show_ui_text = True
+            main_executor.submit(visual.show, self._key_ui_text, what=self._text_noise_level, layer="screens")
+
+        def _hide_noise_text(self):
+            if not self._is_show_ui_text:
+                return
+            self._is_show_ui_text = False
+            main_executor.submit(visual.hide, self._key_ui_text, layer="screens")
+
+        def _show_noise_button(self, key, button):
+            if key in self._is_show_ui_button:
+                return
+            self._is_show_ui_button.add(key)
+            main_executor.submit(visual.show, key, what=button, layer="screens")
+
+        def _hide_noise_button(self, key):
+            if key not in self._is_show_ui_button:
+                return
+            self._is_show_ui_button.remove(key)
+            main_executor.submit(visual.hide, key, layer="screens")
+
+        def _hide_all_noise_buttons(self):
+            for key in tuple(self._is_show_ui_button):
+                self._hide_noise_button(key)
+
+        def get_debug_list_texts(self, enemy_context):
+            return [
+                "spawn id: {}".format(self._location_id),
+                "chance: {}".format(self._chance),
+                "cooldown: {}/{}".format(self._current_cooldown, self._cooldown),
+                "noise level: {}/{}".format(self._noise_level, self.NOISE_MAX),
+                "noise sources: {}".format(tuple(iter_keys(self._noise_sources))),
+                "kill count: {}/{}".format(self._kill_count, self.KILL_COUNT_MAX),
+                "buttons shown: {}".format(tuple(self._is_show_ui_button)),
+            ]
 
 
 
