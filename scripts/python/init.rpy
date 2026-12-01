@@ -568,7 +568,10 @@ init python in v1FNaSR:
                     "nights_start": None, # 4,
                     "invisible": True,
                     "modules": [
-                        
+                        lambda: EnemyNoiseModule(
+                            enemy_screamer=EnemyScreamer("mz angry glasses pioneer"),
+                            spawn_location_id=3
+                        )
                     ]
                 },
                 {

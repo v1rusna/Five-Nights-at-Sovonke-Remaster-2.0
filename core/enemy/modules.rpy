@@ -2411,7 +2411,7 @@ init -2 python in v1FNaSR:
             self,
             enemy_screamer,
             spawn_location_id,
-            interval=4.0,
+            interval=3.0,
             chance=0.1,
             cooldown_spawn=10,
             max_noise_sources=1,
@@ -2460,9 +2460,10 @@ init -2 python in v1FNaSR:
                 check.expect_value(xysize_button[i], lambda value: value >= 1, "xysize_button[{}]".format(i), "положительным")
 
             if image_button is None:
+                resources.images.other
                 image_button = resources.images.other["Mute_Button"]
             if noise_sound is None:
-                noise_sound = resources.sounds.music["Mute_Button"]
+                noise_sound = resources.sounds.music["Music_Box_Melody_Playful"]
 
             check.expect_type(image_button, is_string, "image_button", "строкой")
             check.expect_type(noise_sound, is_string, "noise_sound", "строкой")
@@ -2499,10 +2500,6 @@ init -2 python in v1FNaSR:
         @property
         def location_id(self):
             return self._location_id
-
-        @property
-        def interval(self):
-            return self._interval
 
         @property
         def chance(self):
@@ -2566,7 +2563,7 @@ init -2 python in v1FNaSR:
                     if len(self._noise_sources) >= self._max_noise_sources:
                         return
                 if self.chance():
-                    if self._spawn_noise_source(context)
+                    if self._spawn_noise_source(context):
                         return
 
         def chance(self):
@@ -2624,7 +2621,7 @@ init -2 python in v1FNaSR:
                 self._hide_all_noise_buttons()
                 return
 
-            if player_location.id == self._location_id:
+            if player.is_open_tablet and player_location.tablet.selected == self._location_id:
                 self._show_noise_text()
             else:
                 self._hide_noise_text()
@@ -2634,12 +2631,13 @@ init -2 python in v1FNaSR:
         def _sync_noise_buttons(self, player):
             desired = {}
 
-            if player.is_open_tablet:
-                for location_id in Tablet.get_visible_ids(player):
-                    with self._lock:
-                        data = self._noise_sources.get(location_id)
-                    if data is not None:
-                        desired[data[1]] = data[0]
+            visible_ids = set(Tablet.get_visible_ids(player))
+            visible_ids.add(player.current_location.id)
+            for location_id in visible_ids:
+                with self._lock:
+                    data = self._noise_sources.get(location_id)
+                if data is not None:
+                    desired[data[1]] = data[0]
 
             current_keys = set(self._is_show_ui_button)
             desired_keys = set(desired)
@@ -2652,7 +2650,7 @@ init -2 python in v1FNaSR:
 
         def _spawn_noise_source(self, context):
             with self._lock:
-                cameras = [location for location in context.location_system if location.camera is not None and location.id not in self._noise_sources]
+                cameras = [location for location in context.location_system if location.camera is not None and location.id not in self._noise_sources and location.id != self._location_id]
                 if not cameras:
                     return False
 
@@ -2749,6 +2747,7 @@ init -2 python in v1FNaSR:
         def get_debug_list_texts(self, enemy_context):
             return [
                 "spawn id: {}".format(self._location_id),
+                "interval: {}/{}".format(self._accumulated_time, self._interval),
                 "chance: {}".format(self._chance),
                 "cooldown: {}/{}".format(self._current_cooldown, self._cooldown),
                 "noise level: {}/{}".format(self._noise_level, self.NOISE_MAX),
