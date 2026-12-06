@@ -606,7 +606,13 @@ init python in v1FNaSR:
                     "nights_start": None, # 1,
                     "invisible": True,
                     "modules": [
-                        
+                        lambda: EnemyGendaModule(
+                                enemy_screamer=EnemySimpleScreamer(
+                                    sprite=build_image(resources.images.other["genda_ebat"], width=675, height=1080),
+                                    sound_screamer=resources.sounds.sfx["genda_aaaaa"]
+                                ),
+                                spawn_location_id=1
+                            )
                     ]
                 },
             ]

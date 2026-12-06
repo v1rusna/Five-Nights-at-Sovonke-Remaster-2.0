@@ -48,6 +48,11 @@ init -4 python in v1FNaSR:
         _player_manager = None
 
         @classmethod
+        def clear_cache(cls):
+            cls._location_system = None
+            cls._player_manager = None
+
+        @classmethod
         def _get_location_system(cls):
             if cls._location_system is None:
                 cls._location_system = get_system("location")
@@ -311,6 +316,18 @@ init -4 python in v1FNaSR:
 
             return None
 
+        @classmethod
+        def generate_location_distances(cls, start_location_id):
+            location_system = cls._get_location_system()
+            start_location_id = LocationTools.normalize_id(start_location_id)
+
+            with _LOCATION_LOCK:
+                location_system.require_location(start_location_id)
+                graph = cls._snapshot_graph(location_system.locations)
+
+            return cls.location_distances(start_location_id, graph)
+
+
     class EnemyScreamer(native_object):
         __slots__ = (
             "_sprite", "_sound_screamer", "_screamer_t",
@@ -363,7 +380,7 @@ init -4 python in v1FNaSR:
         def __call__(self):
             image_name = "v1_animation_enemy_screamer_FNaSR"
 
-            audio.play(self._sound_screamer, self._SOUND_CHANNEL)
+            self._play_sound_screamer()
 
             try:
                 self._show_effects(image_name)
@@ -422,6 +439,30 @@ init -4 python in v1FNaSR:
             renpy.show("black")
             renpy.block_rollback()
             renpy.pause(self._BLACKOUT_DURATION, hard=True)
+
+        def _play_sound_screamer(self, **kwargs):
+            audio.play(self._sound_screamer, self._SOUND_CHANNEL, **kwargs)
+
+        def _stop_sound_screamer(self, **kwargs):
+            audio.stop(self._SOUND_CHANNEL, **kwargs)
+
+    class EnemySimpleScreamer(EnemyScreamer):
+        @main_thread_only
+        def __call__(self):
+            image_name = "v1_animation_enemy_screamer_FNaSR"
+
+            self._play_sound_screamer()
+
+            renpy.show(
+                name=image_name,
+                layer=self._OVERLAY_LAYER,
+                what=self._sprite,
+                zorder=self._SPRITE_ZORDER
+            )
+            renpy.block_rollback()
+            renpy.pause(self._SCREAMER_DURATION, hard=True)
+
+            self._show_blackout()
 
     class EnemyRandomScreamer(EnemyScreamer):
         __slots__ = ("_screamer_list",)

@@ -179,7 +179,7 @@ init -5 python in v1FNaSR:
         __slots__ = ("_name", "_message", "_condition_fn", "_correction_fn", "_last_result")
 
         _FAIL_HEADER = (
-            "\nИгровой цикл не прошел валидацию.\nПерезапустите игру либо обратитесь "
+            "\nСлучилась ошибка валидации.\nПерезапустите игру либо обратитесь "
             "к 'v1rus team'.\ntelegram channel: https://t.me/+VewEitmB66k0MmQy"
         )
 

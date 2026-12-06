@@ -2397,6 +2397,7 @@ init -2 python in v1FNaSR:
             "_text_align", "_noise_sound", "_noise_channel",
             "_text_noise_level", "_player", "_key_ui_text",
             "_is_show_ui_text", "_is_show_ui_button", "_lock",
+            "_distance_origin_id", "_location_distances", "_current_volume",
         )
 
         KEY_NOISE_TEXT = "v1_enemy_noise_module_text_%s_FNaSR"
@@ -2406,6 +2407,17 @@ init -2 python in v1FNaSR:
         NOISE_MIN = 0
         KILL_COUNT_MAX = 5
         NOISE_STEP = 1
+
+        NOISE_VOLUME_ATTENUATION = 0.7
+        NOISE_VOLUME_FADE = 0.25
+        NOISE_VOLUME_EPSILON = 0.001
+
+        @staticmethod
+        def calculate_noise_volume(distance, max_volume=1.0, attenuation=0.7):
+            if distance is None:
+                return 0.0
+
+            return max(0.0, min(1.0, max_volume * (attenuation ** distance)))
 
         def __init__(
             self,
@@ -2494,6 +2506,10 @@ init -2 python in v1FNaSR:
             self._setattr("_key_ui_text", None)
             self._setattr("_is_show_ui_text", False)
             self._setattr("_is_show_ui_button", set())
+
+            self._setattr("_distance_origin_id", None)
+            self._setattr("_location_distances", {})
+            self._setattr("_current_volume", None)
 
             self._lock = _threading.RLock()
 
@@ -2600,17 +2616,57 @@ init -2 python in v1FNaSR:
 
         def _sync_sound(self):
             with self._lock:
-                should_play = bool(self._noise_sources)
+                source_ids = tuple(self._noise_sources)
 
-                if should_play == self._is_play:
+                should_play = bool(source_ids)
+                was_playing = self._is_play
+
+                if audio.has_channel(self._noise_channel):
+                    channel = audio.get_channel(self._noise_channel)
+                else:
+                    channel = self._noise_channel
+
+                if not should_play:
+                    self._is_play = False
+                    self._current_volume = None
+
+                    if was_playing:
+                        main_executor.submit(audio.stop, self._noise_channel)
+
                     return
 
-                self._is_play = should_play
+                volume = self._calculate_sources_volume(source_ids)
 
-                if should_play:
-                    main_executor.submit(audio.play, self._noise_sound, self._noise_channel, fadein=1, loop=True)
-                else:
-                    main_executor.submit(audio.stop, self._noise_channel)
+                if not was_playing:
+                    self._is_play = True
+                    self._current_volume = volume
+
+                    main_executor.submit(
+                        renpy.music.set_volume,
+                        volume,
+                        delay=0.0,
+                        channel=channel
+                    )
+
+                    main_executor.submit(
+                        audio.play,
+                        self._noise_sound,
+                        self._noise_channel,
+                        fadein=1,
+                        loop=True
+                    )
+
+                    return
+
+                if self._current_volume is None or abs(volume - self._current_volume) >= self.NOISE_VOLUME_EPSILON:
+                    self._current_volume = volume
+
+                    main_executor.submit(
+                        renpy.music.set_volume,
+                        volume,
+                        delay=self.NOISE_VOLUME_FADE,
+                        channel=channel
+                    )
 
         def _sync_ui(self):
             player = self._player
@@ -2744,6 +2800,50 @@ init -2 python in v1FNaSR:
             for key in tuple(self._is_show_ui_button):
                 self._hide_noise_button(key)
 
+        def _get_listener_location_id(self):
+            player = self._player
+            if player is None:
+                return None
+
+            player_location = player.current_location
+            if player_location is None:
+                return None
+
+            if player.is_open_tablet:
+                tablet = player_location.tablet
+                if tablet.selected is not None:
+                    return LocationTools.normalize_id(tablet.selected)
+
+            return player_location.id
+
+        def _get_location_distances(self, origin_id):
+            if self._distance_origin_id != origin_id:
+                self._location_distances = PathGenerator.generate_location_distances(origin_id)
+                self._distance_origin_id = origin_id
+
+            return self._location_distances
+
+        def _calculate_sources_volume(self, source_ids):
+            origin_id = self._get_listener_location_id()
+            if origin_id is None:
+                return 0.0
+
+            distances = self._get_location_distances(origin_id)
+
+            volume = 0.0
+
+            for location_id in source_ids:
+                distance = distances.get(location_id)
+
+                source_volume = self.calculate_noise_volume(
+                    distance,
+                    attenuation=self.NOISE_VOLUME_ATTENUATION
+                )
+
+                volume = max(volume, source_volume)
+
+            return volume
+
         def get_debug_list_texts(self, enemy_context):
             return [
                 "spawn id: {}".format(self._location_id),
@@ -2754,6 +2854,247 @@ init -2 python in v1FNaSR:
                 "noise sources: {}".format(tuple(iter_keys(self._noise_sources))),
                 "kill count: {}/{}".format(self._kill_count, self.KILL_COUNT_MAX),
                 "buttons shown: {}".format(tuple(self._is_show_ui_button)),
+                "listener location: {}".format(self._get_listener_location_id()),
+                "distance origin: {}".format(self._distance_origin_id),
+                "noise volume: {}".format(self._current_volume),
+            ]
+
+
+    class EnemyGendaModule(EnemyModule):
+        __slots__ = (
+            "_enemy_screamer",
+            "_location_id",
+            "_interval",
+            "_chance",
+            "_attack_time",
+            "_current_time",
+            "_image",
+            "_sees_missing",
+            "_is_missing",
+            "_is_replace_image",
+            "_is_attack",
+            "_player",
+        )
+
+        def __init__(
+            self,
+            enemy_screamer,
+            spawn_location_id,
+            interval=15.0,
+            chance=0.02,
+            attack_time=2.0,
+            none_genda_image=None,
+            **kwargs
+        ):
+            super(EnemyGendaModule, self).__init__(**kwargs)
+
+            if none_genda_image is None:
+                none_genda_image = "anim v1_ext_square_night_party_genda_none_anim_FNaSR"
+
+            check.expect_type(enemy_screamer, lambda value: isinstance(value, EnemyScreamer), "enemy_screamer", "'EnemyScreamer'")
+
+            spawn_location_id = LocationTools.normalize_id(spawn_location_id)
+
+            check.expect_type(interval, is_number, "interval", "числом")
+            check.expect_value(interval, lambda value: value >= 0.1, "interval", "больше или равным 0.1")
+
+            check.expect_type(chance, is_number, "chance", "числом")
+            check.expect_value(chance, lambda value: 0.0 < value <= 1.0, "chance", "в диапазоне от 0.0 до 1.0")
+
+            check.expect_type(attack_time, is_number, "attack_time", "числом")
+            check.expect_value(attack_time, lambda value: value > 0, "attack_time", "больше нуля")
+
+            self._enemy_screamer = enemy_screamer
+
+            self._setattr("_location_id", spawn_location_id)
+            self._setattr("_interval", float(interval))
+            self._setattr("_chance", float(chance))
+            self._setattr("_attack_time", float(attack_time))
+            self._setattr("_current_time", 0.0)
+            self._setattr("_image", none_genda_image)
+
+            self._setattr("_sees_missing", False)
+            self._setattr("_is_missing", False)
+            self._setattr("_is_replace_image", False)
+            self._setattr("_is_attack", False)
+
+            self._setattr("_player", None)
+
+        @property
+        def spawn_id(self):
+            return self._location_id
+
+        @property
+        def attack_time(self):
+            return self._attack_time
+
+        @property
+        def is_sees_missing(self):
+            return self._sees_missing
+
+        @property
+        def is_missing(self):
+            return self._is_missing
+
+        @property
+        def is_replace_image(self):
+            return self._is_replace_image
+
+        @property
+        def is_attack(self):
+            return self._is_attack
+
+        def on_include(self, enemy):
+            enemy.is_invisible = True
+            enemy.set_align(x=0.5)
+
+            context = enemy.context
+
+            if "player_manager" not in context:
+                context.remember("player_manager", require_system("player"))
+
+            if "location_system" not in context:
+                context.remember("location_system", require_system("location"))
+
+            if "cycle" not in context:
+                context.remember("cycle", require_system("cycle"))
+
+        def start(self, context):
+            self._player = context.player_manager.current_player
+            if context.get("is_player_dead") is None:
+                context.is_player_dead = False
+
+        def update(self, context, dt):
+            if context.is_player_dead:
+                return
+
+            if self._is_attack:
+                self._attack(context, dt)
+                return
+
+            if self._sees_missing:
+                self._handle_sees(context)
+                return
+
+            if self._is_missing:
+                self._handle_replace_image(context)
+                if self._is_replace_image:
+                    self._handle_missing(context)
+                return
+
+            self._accumulated_time += dt
+            while self.interval(self._interval):
+                if self.chance():
+                    self._is_missing = True
+                    self._accumulated_time = 0.0
+
+        def chance(self):
+            return _random.random() <= self._chance
+
+        def _handle_replace_image(self, context):
+            player = self._player
+            player_location = player.current_location
+
+            if player_location is None:
+                self._return_image(context)
+                return
+
+            if not player.is_open_tablet:
+                self._return_image(context)
+                return
+
+            if self._is_replace_image:
+                return
+
+            if player_location.tablet.selected == self._location_id:
+                return
+
+            self._replace_image(context)
+
+        def _handle_missing(self, context):
+            player = self._player
+            player_location = player.current_location
+
+            if player_location is None:
+                return
+
+            if not player.is_open_tablet:
+                return
+
+            if player_location.tablet.selected == self._location_id:
+                self._sees_missing = True
+
+        def _handle_sees(self, context):
+            player = self._player
+            player_location = player.current_location
+
+            if player_location is None:
+                return
+
+            if player.is_open_tablet:
+                return
+            
+            self._is_attack = True
+            context.enemy.move(player_location, ignore_door=True)
+            context.enemy.is_invisible = False
+            main_executor.submit(self._enemy_screamer._play_sound_screamer)
+
+        def _attack(self, context, dt):
+            if self._player.is_open_tablet:
+                self._loss_attack(context)
+                return
+
+            self._current_time += dt
+            if self._current_time >= self._attack_time:
+                self._kill_player(context, self._player)
+
+        def _kill_player(self, context, player):
+            if player.try_kill():
+                context.is_player_dead = True
+                GlobalState.set_if_absent("OpponentKilledPlayer", (context.enemy.tag, self._enemy_screamer, require_system("time").get_time(),))
+                context.cycle.request_transition("v1_night_screamer_label_FNaSR")
+            else:
+                self._loss_attack(context)
+
+        def _loss_attack(self, context):
+            main_executor.submit(self._enemy_screamer._stop_sound_screamer)
+
+            context.enemy.is_invisible = True
+            self._sees_missing = False
+            self._is_missing = False
+            self._is_attack = False
+            self._current_time = 0.0
+
+            self._return_image(context)
+
+        def _return_image(self, context):
+            if not self._is_replace_image:
+                return
+
+            context.location_system.require_location(self._location_id).clear_substituted_image(all=True)
+            self._is_replace_image = False
+
+        def _replace_image(self, context):
+            if self._is_replace_image:
+                return
+
+            location = context.location_system.require_location(self._location_id)
+            if location.is_replaced_image:
+                return
+
+            location.replace_image(self._image, all=True)
+            self._is_replace_image = True
+
+        def get_debug_list_texts(self, enemy_context):
+            return [
+                "spawn id: {}".format(self._location_id),
+                "interval: {}/{}".format(self._accumulated_time, self._interval),
+                "chance: {}".format(self._chance),
+                "attack time: {}/{}".format(self._current_time, self._attack_time),
+                "missing: {}".format(self._is_missing),
+                "replace image: {}".format(self._is_replace_image),
+                "sees missing: {}".format(self._sees_missing),
+                "attack: {}".format(self._is_attack)
             ]
 
 
