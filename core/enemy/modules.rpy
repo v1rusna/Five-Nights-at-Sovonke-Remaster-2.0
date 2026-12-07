@@ -2047,6 +2047,7 @@ init -2 python in v1FNaSR:
                     self._is_play = False
 
         def get_debug_list_texts(self, enemy_context):
+            steps_left = self._move_module.steps_left if self._move_module is not None else None
             return [
                 "steps left: {}=={}".format(self._move_module.steps_left, self._steps_left),
                 "is play: {}".format(self._is_play)
@@ -3098,9 +3099,116 @@ init -2 python in v1FNaSR:
             ]
 
 
+    class EnemyQTEAttackModule(EnemyModule):
+        dependent_modules = (EnemyQTEModule,)
 
+        def __init__(self, enemy_screamer, safety_time=3.0, **kwargs):
+            super(EnemyQTEAttackModule, self).__init__(**kwargs)
 
+            self._enemy_screamer = enemy_screamer
+            self._setattr("_safety_time", float(safety_time))
+            self._setattr("_qte", None)
+            self._setattr("_is_attack", False)
 
+        def on_include(self, enemy):
+            context = enemy.context
+
+            if "player_manager" not in context:
+                context.remember("player_manager", require_system("player"))
+
+            if "cycle" not in context:
+                context.remember("cycle", require_system("cycle"))
+
+        def start(self, context):
+            self._qte = self.get_module(context.enemy, EnemyQTEModule)
+            if context.get("is_player_dead") is None:
+                context.is_player_dead = False
+
+        def update(self, context, dt):
+            if context.is_player_dead or self._is_attack:
+                return
+
+            player = context.player_manager.current_player
+            enemy = context.enemy
+            if player.current_location is None:
+                return
+
+            if enemy.current_location is None:
+                return
+
+            if player.current_location.id != enemy.current_location.id:
+                return
+
+            if player.is_open_tablet:
+                return
+
+            self._attack(context)
+
+        def _attack(self, context):
+            if self._is_attack:
+                return
+
+            player = context.player_manager.current_player
+
+            if player.is_moving:
+                player.set_moving(False)
+                main_executor.submit(screen_manager.hide_screen, "move")
+
+            for el in PlayerElement.get_elements():
+                player.get_element(el).block(self)
+
+            self._is_attack = True
+            self._qte.run_qte(
+                self.get_random_key(),
+                self._safety_time,
+                on_success=self._loss_attack,
+                on_fail=self._kill_player
+            )
+
+        def _kill_player(self, context):
+            if context.player_manager.current_player.try_kill():
+                context.is_player_dead = True
+                GlobalState.set_if_absent("OpponentKilledPlayer", (context.enemy.tag, self._enemy_screamer, require_system("time").get_time(),))
+                context.cycle.request_transition("v1_night_screamer_label_FNaSR")
+            else:
+                self._loss_attack(context)
+
+        def _loss_attack(self, context):
+            self._is_attack = False
+            player = context.player_manager.current_player
+
+            for el in PlayerElement.get_elements():
+                player.get_element(el).unblock(self)
+
+            move_module = self.get_module(context.enemy, EnemyMoveModule)
+            if move_module is None:
+                return
+
+            player_location_id = player.current_location.id if player.current_location is not None else None
+
+            if move_module.start_location_id is not None and player_location_id != move_module.start_location_id:
+                path = move_module.generate_new_path(
+                    replaced_path=False,
+                    player_location_id=player_location_id
+                )
+            else:
+                path = move_module.generate_new_path(
+                    start_location_id=None,
+                    replaced_path=False,
+                    player_location_id=player_location_id
+                )
+
+            if move_module.move(context, context.location_system.require_location(path[0])):
+                move_module._replace_path(path)
+
+        def get_random_key(self):
+            return _random.choice(QTE_KEYS)
+
+        def get_debug_list_texts(self, enemy_context):
+            return [
+                "safety time: {}".format(self._safety_time),
+                "is attack: {}".format(self._is_attack)
+            ]
 
 
 

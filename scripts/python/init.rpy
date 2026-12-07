@@ -555,9 +555,9 @@ init python in v1FNaSR:
                     "color": "#40d000",
                     "nights_start": None, # 2,
                     "modules": [
-                        lambda: EnemyMoveModule(wait_door_open=True),
-                        lambda: EnemyPanicModule(),
-                        lambda: EnemyIgnoreModule()
+                        lambda: EnemyMoveModule(),
+                        lambda: EnemyAggressiveModule(EnemyScreamer("uv rage")),
+                        lambda: EnemySoundFootstepsModule(),
                     ]
                 },
                 {
@@ -581,9 +581,9 @@ init python in v1FNaSR:
                     "color": "#8686e6",
                     "nights_start": None, # 5,
                     "modules": [
-                        lambda: EnemyMoveModule(),
-                        lambda: EnemyAggressiveModule(EnemyScreamer("cs normal")),
-                        lambda: EnemySoundFootstepsModule(),
+                        lambda: EnemyMoveModule(wait_door_open=True),
+                        lambda: EnemyPanicModule(),
+                        lambda: EnemyIgnoreModule()
                     ]
                 },
                 {
@@ -593,9 +593,10 @@ init python in v1FNaSR:
                     "color": "#e60000",
                     "nights_start": None, # 5,
                     "modules": [
-                        lambda: EnemyMoveModule(),
-                        lambda: EnemyAggressiveModule(EnemyScreamer("pi normal")),
-                        lambda: EnemySoundFootstepsModule(),
+                        lambda: EnemyMoveModule(16),
+                        lambda: EnemyQTEModule(),
+                        lambda: EnemyQTEAttackModule(EnemyScreamer("pi normal")),
+                        lambda: EnemySoundFootstepsModule(steps_left=0),
                     ]
                 },
                 {

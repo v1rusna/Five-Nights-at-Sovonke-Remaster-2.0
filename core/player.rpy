@@ -13,6 +13,14 @@ init -1 python in v1FNaSR:
         BULB = "bulb"
         MOVING = "moving"
 
+        @classmethod
+        def get_elements(cls):
+            elements = []
+            for k, v in cls.__dict__.items():
+                if not k.startswith("_") and is_string(v):
+                    elements.append(v)
+            return tuple(elements)
+
     class Player(GameObject, BaseAI):
         DEFAULT_MAX_PANIC = 15
 
