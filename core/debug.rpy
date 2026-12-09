@@ -7,6 +7,7 @@ init -5 python in v1FNaSR:
     import functools as _functools
     import collections as _collections
     import operator as _operator
+    import codecs as _codecs
 
     try:
         _thread_time = _time.thread_time   # только Py3.7+ (Ren'Py 8)
@@ -164,6 +165,10 @@ init -5 python in v1FNaSR:
                             obj1, operator, obj2, result)
 
             return result
+
+        def write_file(self, text, filename="v1rus_team.log", mode="w", encoding="utf-8"):
+            with _codecs.open(filename, mode, encoding=encoding) as f:
+                f.write(to_text(text))
 
         def __call__(self, msg, *args):
             if not self._enable:

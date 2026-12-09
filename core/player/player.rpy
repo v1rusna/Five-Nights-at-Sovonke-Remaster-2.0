@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# core/player.rpy
+# core/player/player.rpy
 init -1 python in v1FNaSR:
     from __future__ import division
     import threading as _threading
@@ -44,6 +44,7 @@ init -1 python in v1FNaSR:
 
             self._setattr("_open_tablet", False)
             self._setattr("_is_moving", False)
+            self._setattr("_open_action", False) # Блять здесь я чутка проебался, ещё одно состояние, надеюсь на этом все и больше новых состояний не будет
             self._under_attack = list()
 
             self._setattr("_panic", 0)
@@ -55,6 +56,7 @@ init -1 python in v1FNaSR:
             self._setattr("_died", False)
             self._setattr("_god_mode", False)
 
+            self._inventory = Inventory()
             self._element_enabled = {
                 PlayerElement.TABLET: MultiLock(),
                 PlayerElement.DOOR: MultiLock(),
@@ -163,6 +165,18 @@ init -1 python in v1FNaSR:
             else:
                 self._god_mode = False
 
+        @property
+        def is_open_action(self):
+            return self._open_action
+
+        @is_open_action.setter
+        def is_open_action(self, value):
+            self._open_action = bool(value)
+
+        @property
+        def inventory(self):
+            return self._inventory
+
         def get_element(self, element):
             try:
                 return self._element_enabled[element]
@@ -262,6 +276,7 @@ init -1 python in v1FNaSR:
 
         def reset(self):
             super(Player, self).reset()
+            self._inventory.reset()
             del self._under_attack[:]
             for element in iter_values(self._element_enabled):
                 element.clear()

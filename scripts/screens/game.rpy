@@ -31,7 +31,10 @@ screen V1MainGameInterfaceFNaSR:
         add v1FNaSR.InitImages.security_guard xalign 0.5
     use V1InfoNightScreenFNaSR(player, ns)
 
-    if not player.is_open_tablet and not player.is_moving and not player.get_element(v1FNaSR.PlayerElement.MOVING).blocked:
+    if not player.is_moving and not player.is_open_tablet and (player.current_location.door is None or player.current_location.door.is_open):
+        key "mouseup_3" action Show("V1ActionsFNaSR")
+
+    if not player.is_open_tablet and not player.is_moving and not player.get_element(v1FNaSR.PlayerElement.MOVING).blocked and not player.is_open_action:
         key move_start_keys action (Function(player.set_moving, True), Function(v1FNaSR.screen_manager.show_screen, "move"))
         if player.has_door:
             key move_start_keys action (Function(player.set_moving, True), Function(v1FNaSR.screen_manager.show_screen, "move"), Function(player.current_location.door.button.force_unclick))
@@ -47,7 +50,7 @@ screen V1MainGameInterfaceFNaSR:
             falloff=1.0
         ) align (0.5, -0.2)
 
-    if not player.is_moving and player.has_door and not player.is_open_tablet:
+    if not player.is_moving and player.has_door and not player.is_open_tablet and not player.is_open_action:
         if not player.get_element(v1FNaSR.PlayerElement.DOOR).blocked:
             for door_key in door_keys:
                 key door_key action Function(player.current_location.door.button.keyboard_down)
@@ -57,7 +60,7 @@ screen V1MainGameInterfaceFNaSR:
                 add player.current_location.door.button align (0.75, 1.0)
         text "Паника: "+player.get_panic_text() style "v1_text_24_style_FNaSR" align (0.9, 0.8)
 
-    if not player.get_element(v1FNaSR.PlayerElement.BULB).blocked and not player.is_moving and player.has_bulb and not player.is_open_tablet:
+    if not player.get_element(v1FNaSR.PlayerElement.BULB).blocked and not player.is_moving and player.has_bulb and not player.is_open_tablet and not player.is_open_action:
         key bulb_keys action Function(player.current_location.bulb.switch)
         button:
             align (0.25, 1.0)
@@ -69,7 +72,7 @@ screen V1MainGameInterfaceFNaSR:
             align (0.25, 0.9)
             idle (v1FNaSR.InitImages.ui_bulb_on if player.current_location.bulb.is_on else v1FNaSR.InitImages.ui_bulb_off)
 
-    if not player.get_element(v1FNaSR.PlayerElement.TABLET).blocked and player.has_tablet and not player.is_moving:
+    if not player.get_element(v1FNaSR.PlayerElement.TABLET).blocked and player.has_tablet and not player.is_moving and not player.is_open_action:
         use V1TabletButtonScreenFNaSR(player)
 
 screen V1TabletButtonScreenFNaSR(player):
@@ -270,3 +273,53 @@ screen V1ShowEnemyFNaSR():
             add obj
         else:
             add obj align(ax, ay)
+
+screen V1ActionsFNaSR():
+    default player = v1FNaSR.require_system("player").current_player
+    default error_text = None
+
+    key ["mouseup_3", "K_ESCAPE"] action Hide("V1ActionsFNaSR")
+
+    on "show" action SetField(player, "is_open_action", True)
+    on "hide" action SetField(player, "is_open_action", False)
+
+    vbox:
+        text "Инвентарь:" style "v1_text_24_style_FNaSR"
+        if not player.inventory:
+            text "Пусто" style "v1_text_16_mod_button_FNaSR"
+        else:
+            for tag in not player.inventory:
+                text v1FNaSR.Inventory.get_name_item(tag) style "v1_text_16_mod_button_FNaSR"
+
+    if error_text is not None:
+        text error_text align(0.9, 0.9) style "v1_text_16_mod_button_FNaSR" text_align 0.5
+
+    vbox align(0.5, 0.5):
+        $ actions = player.current_location.get_actions()
+        text "Действия локации" style "v1_text_24_style_FNaSR"
+        if not actions:
+            text "Нет доступных действий" style "v1_text_16_mod_button_FNaSR" xalign 0.5
+        else:
+            for loc_action in actions:
+                $ is_condition, error_t = loc_action.condition(player.current_location.id)
+
+                if is_condition:
+                    textbutton loc_action.name:
+                        style "v1_move_location_button_FNaSR"
+                        text_style "v1_text_16_mod_button_FNaSR"
+                        text_xalign 0.5
+                        text_text_align 0.5
+                        xalign 0.5
+                        action Function(loc_action.safe_call, player.current_location.id)
+                else:
+                    textbutton loc_action.name:
+                        sensitive True
+                        style "v1_move_location_button_FNaSR"
+                        text_style "v1_text_16_mod_button_FNaSR"
+                        text_xalign 0.5
+                        text_text_align 0.5
+                        xalign 0.5
+                        hovered SetScreenVariable("error_text", error_t)
+                        unhovered SetScreenVariable("error_text", None)
+                        action NullAction()
+

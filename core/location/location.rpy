@@ -351,11 +351,22 @@ init python in v1FNaSR:
             "_id", "_name", "_image", "_loc_connections",
             "_tablet", "_ambience", "_camera", "_loc_sys",
             "_parallax_image", "_door", "_bulb", "_on_enter_fn",
-            "_camera_button", "_substituted_image",
+            "_camera_button", "_substituted_image", "_actions",
             "_substituted_dark_image", "__weakref__",
         )
 
-        def __init__(self, location_id, name, image, loc_connections=None, ambience=None, door=None, bulb=None, on_enter_fn=None):
+        def __init__(
+            self,
+            location_id,
+            name,
+            image,
+            loc_connections=None,
+            ambience=None,
+            door=None,
+            bulb=None,
+            on_enter_fn=None,
+            actions=(),
+        ):
             location_id = LocationTools.normalize_id(location_id)
             normalized_ambience = list()
             if ambience is not None:
@@ -397,6 +408,9 @@ init python in v1FNaSR:
             if on_enter_fn is not None and not callable(on_enter_fn):
                 raise FNaSRTypeError("'on_enter_fn' должен быть вызываемым объектом, передано: {}".format(type(on_enter_fn)))
 
+            actions = ActionList(actions)
+            actions._location_id = location_id
+
             self._id = location_id
             self._name = to_text(name)
             self._image = image
@@ -413,6 +427,8 @@ init python in v1FNaSR:
             self._door = door
             self._bulb = bulb
             self._on_enter_fn = on_enter_fn
+            self._actions = actions
+
             self._camera = None
             self._loc_sys = None
             self._loc_connections = _LocationConnections(self, loc_connections)
@@ -490,6 +506,19 @@ init python in v1FNaSR:
         @property
         def is_replaced_image(self):
             return self._substituted_image is not None or self._substituted_dark_image is not None
+
+        @property
+        def action_list(self):
+            return self._actions
+
+        def call_action(self, tag):
+            self._actions.call_action(tag)
+
+        def safe_call_action(self, tag):
+            return self._actions.safe_call_action(tag)
+
+        def get_actions(self):
+            return self._actions.get_actions()
 
         def replace_image(self, image, dark=False, all=False):
             if all:

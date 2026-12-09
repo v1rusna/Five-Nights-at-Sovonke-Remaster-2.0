@@ -20,6 +20,16 @@ init python in v1FNaSR:
                     require_system("night").finish(False)
                     cycle.request_transition("v1_quit_FNaSR")
 
+
+            def _test_action_fn(location_id):
+                pm = require_system("player")
+                lm = require_system("location")
+                pm.current_player.move(lm.require_location(1))
+
+            def _test_condition_fn(location_id):
+                return False, "Нельзя использовать\nпотому что ты тупой"
+
+
             self._locations = [
                 # Локации с камерой.
                 (
@@ -213,6 +223,10 @@ init python in v1FNaSR:
                         "door": Door(),
                         "bulb": Bulb(resources.images.bg["R_int_mt_house_night"]),
                         "loc_connections": [(4,5)],
+                        "actions": (
+                            ActionLocation("test_1", "Телепортироваться на площадь", _test_action_fn),
+                            ActionLocation("test_2", "Просто тест", _test_action_fn, _test_condition_fn),
+                        ),
                     },
                     None,
                 ),
