@@ -103,7 +103,7 @@ screen _v1_show_camera_map_screen_FNaSR(tablet_screen, state, player):
             Hide("_v1_show_camera_map_screen_FNaSR"),
             Function(player.open_tablet),
             Show(tablet_screen),
-            Function(v1FNaSR.audio.play, v1FNaSR.resources.sounds.sfx["camera_static_1_new"], "camera_static", fadein=0.1)
+            If(player.current_location.tablet.enabled_system, Function(v1FNaSR.audio.play, v1FNaSR.resources.sounds.sfx["camera_static_1_new"], "camera_static", fadein=0.1))
         ]
         add "anim v1_tablet_open_entire_FNaSR"
     else:
@@ -116,10 +116,11 @@ screen _v1_show_camera_map_screen_FNaSR(tablet_screen, state, player):
         add "anim v1_tablet_close_entire_FNaSR"
 
 screen V1CameraMapScreenFNaSR:
+    default player = v1FNaSR.require_system("player").current_player
+    default tablet = player.current_location.tablet
+    default location_system = player.current_location.location_system
+
     python:
-        player = v1FNaSR.require_system("player").current_player
-        tablet = player.current_location.tablet
-        location_system = player.current_location.location_system
         num_cam = location_system.get_location(tablet.selected).camera.num
         if len(num_cam) == 1:
             text_cam_num =  "CAM 0{}".format(num_cam)
@@ -132,29 +133,47 @@ screen V1CameraMapScreenFNaSR:
     default xsize_fixed_camera_map = int(viewport.scale_scalar(1500))
     default ysize_fixed_camera_map = int(viewport.scale_scalar(844))
 
-    add v1FNaSR.InitImages.door_hold_vignette
+    if tablet.starting or not tablet.enabled_system:
+        add "black"
+        add v1FNaSR.InitImages.tablet_button align (0.5, 0.9)
 
-    add "v1_C_static_entire_FNaSR" at v1_dynamic_camera_static_t_FNaSR()
+    if tablet.starting:
+        text "{i}Запуск системы...{/i}" style "v1_text_24_style_FNaSR" align (0.5, 0.5) at v1_text_flicker_FNaSR()
+    elif not tablet.enabled_system:
+        text "{i}Планшет выключен{/i}" style "v1_text_24_style_FNaSR" align (0.5, 0.5)
+        imagebutton:
+            idle v1FNaSR.InitImages.tablet_enable_button.enable
+            align(0.97, 0.95)
+            activate_sound v1FNaSR.resources.sounds.ui["button_c"]
+            action Function(tablet.start_system)
+    else:
+        imagebutton:
+            idle v1FNaSR.InitImages.tablet_enable_button.disable
+            align(0.97, 0.95)
+            activate_sound v1FNaSR.resources.sounds.ui["button_c"]
+            action [SetField(tablet, "enabled_system", False), Function(v1FNaSR.audio.stop, "camera_static", fadeout=0.1)]
 
-    add v1FNaSR.InitImages.camera_frame
+        add "v1_C_static_entire_FNaSR" at v1_dynamic_camera_static_t_FNaSR()
 
-    add v1FNaSR.InitImages.lightning align (0.022, 0.038)
-    text "{i}"+str(tablet.charge_percentage)+"%{/i}" style "v1_text_24_style_FNaSR" align (0.038, 0.035)
-    # text "{i}"+str(tablet.charge_percentage)+"%{/i}" style "v1_text_24_style_FNaSR" align (0.024, 0.034)
-    text game_time.get_time() style "v1_text_24_style_FNaSR" align (0.98, 0.034)
-    text text_cam_num style "v1_text_24_style_FNaSR" align (0.024, 0.97)
+        add v1FNaSR.InitImages.camera_frame
 
-    fixed:
-        xsize xsize_fixed_camera_map
-        ysize ysize_fixed_camera_map
-        align(1.6, 1.8)
+        add v1FNaSR.InitImages.lightning align (0.022, 0.038)
+        text "{i}"+str(tablet.charge_percentage)+"%{/i}" style "v1_text_24_style_FNaSR" align (0.038, 0.035)
+        # text "{i}"+str(tablet.charge_percentage)+"%{/i}" style "v1_text_24_style_FNaSR" align (0.024, 0.034)
+        text game_time.get_time() style "v1_text_24_style_FNaSR" align (0.98, 0.034)
+        text text_cam_num style "v1_text_24_style_FNaSR" align (0.024, 0.97)
 
-        add v1FNaSR.InitImages.camera_map.bg
+        fixed:
+            xsize xsize_fixed_camera_map
+            ysize ysize_fixed_camera_map
+            align(1.6, 1.8)
 
-        for location_id in tablet.registered_locations:
-            $ location = location_system.get_location(location_id)
-            if location is not None and location.camera is not None:
-                add location.ui_camera_button
+            add v1FNaSR.InitImages.camera_map.bg
+
+            for location_id in tablet.registered_locations:
+                $ location = location_system.get_location(location_id)
+                if location is not None and location.camera is not None:
+                    add location.ui_camera_button
 
 screen V1MoveDirectionFNaSR(config, locations, player):
     python:

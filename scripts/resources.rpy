@@ -37,6 +37,11 @@ init python in v1FNaSR:
             self.lightning = build_image(resources.images.other["lightning"], width=25, height=32)
             self.security_guard = build_image(resources.images.sprites["hyli_smotrish"], width=900, height=1080)
 
+            self.tablet_enable_button = InfoObject(
+                enable=build_image(resources.images.other["VKL_knopka"], width=150, height=30),
+                disable=build_image(resources.images.other["VIKL_knopka"], width=150, height=30)
+            )
+
     InitImages = _InitImages()
 
     def _scale_images():

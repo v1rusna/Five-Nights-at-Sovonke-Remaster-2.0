@@ -14,9 +14,9 @@ init python in v1FNaSR:
 
     class Tablet(GameObject):
         __slots__ = (
-            "_tag", "_charge", "_max_charge", "_discharge",
-            "_available_locations", "_selected_location_id",
-            "_location_id"
+            "_open", "_memory_open", "_tag", "_charge", "_max_charge",
+            "_discharge", "_available_locations", "_selected_location_id",
+            "_location_id", "_enable", "_starting", "_starting_time", "_current_time",
         )
 
         DEFAULT_DISCHARGE_SELECT = 1
@@ -46,8 +46,19 @@ init python in v1FNaSR:
 
             return tuple(visible_ids)
         
-        def __init__(self, tag, charge=1000, max_charge=1000, discharge=1):
+        def __init__(self, tag, charge=1000, max_charge=1000, discharge=1, starting_time=5.0):
             super(Tablet, self).__init__()
+
+            check.expect_type(tag, is_string, "tag", "строкой")
+            check.expect_value(tag, lambda value: bool(value), "tag", "быть не пустым")
+            check.expect_type(charge, is_strict_integer, "charge", "целым числом")
+            check.expect_type(max_charge, is_strict_integer, "max_charge", "целым числом")
+            check.expect_value(max_charge, lambda value: value > _MIN_CHARGE, "max_charge", "больше {}".format(_MIN_CHARGE))
+            check.expect_value(charge, lambda value: _MIN_CHARGE < value <= max_charge, "charge", "находиться в диапазоне от '{}' до '{}'".format(_MIN_CHARGE, max_charge))
+            check.expect_type(discharge, is_strict_integer, "discharge", "целым числом")
+            check.expect_value(discharge, lambda value: value > 0, "discharge", "положительным")
+            check.expect_type(starting_time, is_number, "starting_time", "числом")
+            check.expect_value(starting_time, lambda value: value >= 0, "starting_time", "не отрицательным")
             
             tag = to_text(tag)
             if not tag:
@@ -74,7 +85,10 @@ init python in v1FNaSR:
             self._setattr("_max_charge", max_charge)
             self._setattr("_discharge", discharge)
             self._setattr("_selected_location_id", None)
-            self._setattr("_speed_cycle", 1.0)
+            self._setattr("_enable", False)
+            self._setattr("_starting", False)
+            self._setattr("_starting_time", float(starting_time))
+            self._setattr("_current_time", 0.0)
 
             self._available_locations = set()
 
@@ -145,18 +159,34 @@ init python in v1FNaSR:
                 
             self._open = value
 
+        @property
+        def enabled_system(self):
+            return self._enable
+
+        @enabled_system.setter
+        def enabled_system(self, value):
+            self._enable = bool(value)
+
+        @property
+        def starting(self):
+            return self._starting
+
+        def start_system(self):
+            self._current_time = 0.0
+            self._starting = True
+
         def get_remaining_time(self):
             if self._charge <= 0:
                 return 0.0
 
-            discharge = self._discharge
+            discharge = self._get_discharge()
             if self._open:
                 discharge += self.DEFAULT_DISCHARGE_FACTOR_OPEN
 
             if discharge <= 0:
                 return float('inf')
 
-            seconds_left = (self._charge / discharge) * self._speed_cycle
+            seconds_left = (self._charge / discharge)
             return seconds_left
 
         def get_formatted_time(self):
@@ -248,9 +278,20 @@ init python in v1FNaSR:
             if self._charge <= _MIN_CHARGE:
                 return
 
+            if self._starting:
+                self._current_time += dt
+                if self._current_time >= self._starting_time:
+                    self._starting = False
+                    self._current_time = 0.0
+                    self._enable = True
+                    if self._open:
+                        main_executor.submit(audio.play, resources.sounds.sfx["camera_static_1_new"], "camera_static", fadein=0.5)
+                        main_executor.submit(audio.play, resources.sounds.sfx["computer_repairing_pick"], "sound", fadein=0.5)
+
             self._accumulated_time += dt
             while self.interval():
-                self._charge = max(_MIN_CHARGE, min(self._max_charge, self._charge-self._discharge))
+                discharge = self._get_discharge()
+                self._charge = max(_MIN_CHARGE, min(self._max_charge, self._charge-discharge))
                 if self._open or self._memory_open:
                     self._memory_open = False
                     self.safe_discharge(self.DEFAULT_DISCHARGE_FACTOR_OPEN)
@@ -265,6 +306,12 @@ init python in v1FNaSR:
                 else:
                     tm.move_tablet(self, self._reset_to_default["_location_id"])
             super(Tablet, self).reset()
+
+        def _get_discharge(self):
+            discharge = self._discharge
+            if not self._enable:
+                discharge = int(round(discharge / 2))
+            return discharge
 
         def __repr__(self):
             return "Tablet(tag=%r, charge=%r, location_id=%r)" % (
@@ -307,7 +354,7 @@ init python in v1FNaSR:
                 if tag not in self._tablets:
                     return tag
 
-        def create_tablet(self, tag=None, charge=1000, max_charge=1000, discharge=1, register_in_cycle=True):
+        def create_tablet(self, tag=None, charge=1000, max_charge=1000, discharge=1, starting_time=5.0, register_in_cycle=True):
             if tag is None:
                 tag = self._generate_tag()
             else:
@@ -320,6 +367,7 @@ init python in v1FNaSR:
                 charge=charge,
                 max_charge=max_charge,
                 discharge=discharge,
+                starting_time=starting_time
             )
             self._tablets[tag] = tablet
             if register_in_cycle:
@@ -412,12 +460,16 @@ init python in v1FNaSR:
 init python in v1FNaSR:
     def _v1_tablet_info_FNaSR(context):
         tablet = context.ps.current_player.current_location.tablet
+        state_system = "включена" if tablet.enabled_system else "выключена"
         info = [
             "Заряд: {}".format(tablet.charge),
             "Проценты: {}".format(tablet.charge_percentage),
             "Хватит заряда: {}".format(tablet.get_formatted_time()),
             "Выбрано: {}".format(tablet.selected),
             "Камеры: {}".format(tablet.registered_locations),
+            "Система: {}".format(state_system),
+            "Старт системы: {}".format(tablet.starting),
+            "Время до запуска: {}/{}".format(tablet._current_time, tablet._starting_time),
         ]
         return "\n".join(info)
 

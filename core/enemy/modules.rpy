@@ -44,7 +44,8 @@ init -2 python in v1FNaSR:
             player = context.player_manager.current_player
             if not player.has_tablet or not player.is_open_tablet:
                 return 1.0
-            if player.current_location.tablet.selected == module.current_location_id:
+            tablet = player.current_location.tablet
+            if tablet.enabled_system and tablet.selected == module.current_location_id:
                 return 0.5
             return 1.0
 
@@ -2071,7 +2072,7 @@ init -2 python in v1FNaSR:
             self,
             enemy_screamer,
             interval=5.0,
-            chance=0.1,
+            chance=0.07,
             call_time=12.0,
             cooldown=10,
             image_button=None,
@@ -2283,13 +2284,17 @@ init -2 python in v1FNaSR:
             if self._is_show_button:
                 return
             self._is_show_button = True
-            main_executor.submit(visual.show, self._key, what=self._button_transform, layer="screens")
+            main_executor.submit(self._update_ui, visual.show, self._key, what=self._button_transform, layer="screens")
 
         def _hide_button(self):
             if not self._is_show_button:
                 return
             self._is_show_button = False
-            main_executor.submit(visual.hide, self._key, layer="screens")
+            main_executor.submit(self._update_ui, visual.hide, self._key, layer="screens")
+
+        def _update_ui(self, fn, *args, **kwargs):
+            fn(*args, **kwargs)
+            update_ui()
 
         def _handle(self, context, dt):
             if not self._is_call:
@@ -2678,7 +2683,7 @@ init -2 python in v1FNaSR:
                 self._hide_all_noise_buttons()
                 return
 
-            if player.is_open_tablet and player_location.tablet.selected == self._location_id:
+            if player.is_open_tablet and player_location.tablet.enabled_system and player_location.tablet.selected == self._location_id:
                 self._show_noise_text()
             else:
                 self._hide_noise_text()
@@ -2777,29 +2782,33 @@ init -2 python in v1FNaSR:
             if self._is_show_ui_text:
                 return
             self._is_show_ui_text = True
-            main_executor.submit(visual.show, self._key_ui_text, what=self._text_noise_level, layer="screens")
+            main_executor.submit(self._update_ui, visual.show, self._key_ui_text, what=self._text_noise_level, layer="screens")
 
         def _hide_noise_text(self):
             if not self._is_show_ui_text:
                 return
             self._is_show_ui_text = False
-            main_executor.submit(visual.hide, self._key_ui_text, layer="screens")
+            main_executor.submit(self._update_ui, visual.hide, self._key_ui_text, layer="screens")
 
         def _show_noise_button(self, key, button):
             if key in self._is_show_ui_button:
                 return
             self._is_show_ui_button.add(key)
-            main_executor.submit(visual.show, key, what=button, layer="screens")
+            main_executor.submit(self._update_ui, visual.show, key, what=button, layer="screens")
 
         def _hide_noise_button(self, key):
             if key not in self._is_show_ui_button:
                 return
             self._is_show_ui_button.remove(key)
-            main_executor.submit(visual.hide, key, layer="screens")
+            main_executor.submit(self._update_ui, visual.hide, key, layer="screens")
 
         def _hide_all_noise_buttons(self):
             for key in tuple(self._is_show_ui_button):
                 self._hide_noise_button(key)
+
+        def _update_ui(self, fn, *args, **kwargs):
+            fn(*args, **kwargs)
+            update_ui()
 
         def _get_listener_location_id(self):
             player = self._player
@@ -3007,7 +3016,7 @@ init -2 python in v1FNaSR:
             if self._is_replace_image:
                 return
 
-            if player_location.tablet.selected == self._location_id:
+            if player_location.tablet.enabled_system and player_location.tablet.selected == self._location_id:
                 return
 
             self._replace_image(context)
@@ -3022,7 +3031,7 @@ init -2 python in v1FNaSR:
             if not player.is_open_tablet:
                 return
 
-            if player_location.tablet.selected == self._location_id:
+            if player_location.tablet.enabled_system and player_location.tablet.selected == self._location_id:
                 self._sees_missing = True
 
         def _handle_sees(self, context):
