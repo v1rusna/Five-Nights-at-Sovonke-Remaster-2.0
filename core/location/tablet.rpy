@@ -7,8 +7,6 @@ init python in v1FNaSR:
 
     audio.register_channel("camera_static", "ambience", loop=True)
 
-    _MIN_CHARGE = 0
-
     class TabletNotFound(FNaSRException):
         pass
 
@@ -18,6 +16,8 @@ init python in v1FNaSR:
             "_discharge", "_available_locations", "_selected_location_id",
             "_location_id", "_enable", "_starting", "_starting_time", "_current_time",
         )
+
+        MIN_CHARGE = 0
 
         DEFAULT_DISCHARGE_SELECT = 1
         DEFAULT_DISCHARGE_OPEN = 2
@@ -53,8 +53,8 @@ init python in v1FNaSR:
             check.expect_value(tag, lambda value: bool(value), "tag", "быть не пустым")
             check.expect_type(charge, is_strict_integer, "charge", "целым числом")
             check.expect_type(max_charge, is_strict_integer, "max_charge", "целым числом")
-            check.expect_value(max_charge, lambda value: value > _MIN_CHARGE, "max_charge", "больше {}".format(_MIN_CHARGE))
-            check.expect_value(charge, lambda value: _MIN_CHARGE < value <= max_charge, "charge", "находиться в диапазоне от '{}' до '{}'".format(_MIN_CHARGE, max_charge))
+            check.expect_value(max_charge, lambda value: value > self.MIN_CHARGE, "max_charge", "больше {}".format(self.MIN_CHARGE))
+            check.expect_value(charge, lambda value: self.MIN_CHARGE < value <= max_charge, "charge", "находиться в диапазоне от '{}' до '{}'".format(self.MIN_CHARGE, max_charge))
             check.expect_type(discharge, is_strict_integer, "discharge", "целым числом")
             check.expect_value(discharge, lambda value: value > 0, "discharge", "положительным")
             check.expect_type(starting_time, is_number, "starting_time", "числом")
@@ -68,11 +68,11 @@ init python in v1FNaSR:
             charge = int(charge)
             discharge = int(discharge)
 
-            if max_charge <= _MIN_CHARGE:
-                raise FNaSRValueError("max_charge не может быть меньше или равняться {}".format(_MIN_CHARGE))
+            if max_charge <= self.MIN_CHARGE:
+                raise FNaSRValueError("max_charge не может быть меньше или равняться {}".format(self.MIN_CHARGE))
 
-            if charge < _MIN_CHARGE or charge > max_charge:
-                raise FNaSRValueError("charge должен находиться в диапазоне от '{}' до '{}'".format(_MIN_CHARGE, max_charge))
+            if charge < self.MIN_CHARGE or charge > max_charge:
+                raise FNaSRValueError("charge должен находиться в диапазоне от '{}' до '{}'".format(self.MIN_CHARGE, max_charge))
 
             if discharge < 0:
                 raise FNaSRValueError("discharge не может быть меньше нуля")
@@ -108,7 +108,7 @@ init python in v1FNaSR:
 
         @property
         def out_battery(self):
-            return self._charge <= _MIN_CHARGE
+            return self._charge <= self.MIN_CHARGE
 
         @property
         def selected(self):
@@ -120,12 +120,12 @@ init python in v1FNaSR:
 
         @property
         def charge_percentage(self):
-            if self._max_charge == _MIN_CHARGE:
+            if self._max_charge == self.MIN_CHARGE:
                 return 100
 
             percent = (
-                (self._charge - _MIN_CHARGE)
-                / float(self._max_charge - _MIN_CHARGE)
+                (self._charge - self.MIN_CHARGE)
+                / float(self._max_charge - self.MIN_CHARGE)
                 * 100
             )
 
@@ -202,23 +202,23 @@ init python in v1FNaSR:
             if value < 0:
                 return
 
-            self._charge = max(_MIN_CHARGE, min(self._max_charge, self._charge+value))
+            self._charge = max(self.MIN_CHARGE, min(self._max_charge, self._charge+value))
 
         def safe_discharge(self, value):
             value = int(value)
             if value < 0:
                 return
 
-            self._charge = max(_MIN_CHARGE, min(self._max_charge, self._charge-value))
+            self._charge = max(self.MIN_CHARGE, min(self._max_charge, self._charge-value))
 
         def set_charge(self, new_charge):
             new_charge = int(new_charge)
 
-            if not _MIN_CHARGE <= new_charge <= self._max_charge:
+            if not self.MIN_CHARGE <= new_charge <= self._max_charge:
                 raise FNaSRValueError(
                     "Новый заряд планшета должен находиться "
                     "в диапазоне от '{}' до '{}'".format(
-                        _MIN_CHARGE,
+                        self.MIN_CHARGE,
                         self._max_charge,
                     )
                 )
@@ -275,7 +275,7 @@ init python in v1FNaSR:
             if self._discharge == 0:
                 return
 
-            if self._charge <= _MIN_CHARGE:
+            if self._charge <= self.MIN_CHARGE:
                 return
 
             if self._starting:
@@ -287,11 +287,12 @@ init python in v1FNaSR:
                     if self._open:
                         main_executor.submit(audio.play, resources.sounds.sfx["camera_static_1_new"], "camera_static", fadein=0.5)
                         main_executor.submit(audio.play, resources.sounds.sfx["computer_repairing_pick"], "sound", fadein=0.5)
+                        update_ui()
 
             self._accumulated_time += dt
             while self.interval():
                 discharge = self._get_discharge()
-                self._charge = max(_MIN_CHARGE, min(self._max_charge, self._charge-discharge))
+                self._charge = max(self.MIN_CHARGE, min(self._max_charge, self._charge-discharge))
                 if self._open or self._memory_open:
                     self._memory_open = False
                     self.safe_discharge(self.DEFAULT_DISCHARGE_FACTOR_OPEN)

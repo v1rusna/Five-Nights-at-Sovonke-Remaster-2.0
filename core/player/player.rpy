@@ -12,6 +12,7 @@ init -1 python in v1FNaSR:
         DOOR = "door"
         BULB = "bulb"
         MOVING = "moving"
+        ACTIONS = "actions"
 
         @classmethod
         def get_elements(cls):
@@ -62,6 +63,7 @@ init -1 python in v1FNaSR:
                 PlayerElement.DOOR: MultiLock(),
                 PlayerElement.BULB: MultiLock(),
                 PlayerElement.MOVING: MultiLock(),
+                PlayerElement.ACTIONS: MultiLock(),
             }
 
         @property

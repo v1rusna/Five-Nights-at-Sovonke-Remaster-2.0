@@ -211,17 +211,6 @@ init -1 python in v1FNaSR:
                 self._fn(self._location_id)
 
         def start(self):
-            if not self._stop_event.is_set():
-                return False
-
-            self._stop_event.clear()
-
-            if self._start_fn is not None:
-                self._start_fn(self._location_id)
-
-            return True
-
-        def start(self):
             if self._error is not None or not self._stop_event.is_set():
                 return False
 
@@ -237,8 +226,8 @@ init -1 python in v1FNaSR:
             try:
                 if self._start_fn is not None:
                     self._start_fn(self._location_id)
-            except Exception:
-                self._stop_event.set()
+            except Exception as e:
+                self.set_error(e)
                 raise
 
             return True
@@ -249,8 +238,12 @@ init -1 python in v1FNaSR:
 
             self._stop_event.set()
 
-            if self._stop_fn is not None:
-                self._stop_fn(self._location_id)
+            try:
+                if self._stop_fn is not None:
+                    self._stop_fn(self._location_id)
+            except Exception as e:
+                self.set_error(e)
+                raise
 
             return True
 
@@ -269,6 +262,111 @@ init -1 python in v1FNaSR:
 
         def clear_error(self):
             self._error = None
+
+        def __repr__(self):
+            return "ActionTimer(time={}, location_id={}, reusable={})".format(self._time, self._location_id, self._reusable)
+
+    class GlobalActions(native_object):
+        _actions = dict()
+        _lock = _threading.RLock()
+
+        @classmethod
+        def create_action(cls, tag, text, start_fn, condition_fn=None, visible_fn=None):
+            check.expect_type(tag, is_string, "tag", "строкой")
+            check.expect_type(text, is_string, "text", "строкой")
+            check.expect_type(start_fn, callable, "start_fn", "вызываемым")
+            if condition_fn is not None:
+                check.expect_type(condition_fn, callable, "condition_fn", "вызываемым или None")
+            if visible_fn is not None:
+                check.expect_type(visible_fn, callable, "visible_fn", "вызываемым или None")
+
+            with cls._lock:
+                if tag in cls._actions:
+                    raise FNaSRValueError("An action with the tag '{}' already exists.".format(tag))
+
+                cls._actions[tag] = (text, start_fn, condition_fn, visible_fn,)
+
+        @classmethod
+        def delete_action(cls, tag):
+            with cls._lock:
+                cls._action_exists(tag)
+                del cls._actions[tag]
+
+        @classmethod
+        def start(cls, tag):
+            cls.get_action_data(tag)[1]()
+
+        @classmethod
+        def start_if_condition(cls, tag):
+            data = cls.get_action_data(tag)
+            if data[2] is not None:
+                result, text = data[2]()
+                if not result:
+                    return False
+
+            data[1]()
+            return True
+
+        @classmethod
+        def condition(cls, tag):
+            data = cls.get_action_data(tag)
+            if data[2] is None:
+                return True, None
+
+            return data[2]()
+
+        @classmethod
+        def visible(cls, tag):
+            data = cls.get_action_data(tag)
+            return data[3] is None or data[3]()
+
+        @classmethod
+        def has_action(cls, tag):
+            with cls._lock:
+                return tag in cls._actions
+
+        @classmethod
+        def get_action_data(cls, tag):
+            with cls._lock:
+                cls._action_exists(tag)
+                return cls._actions[tag]
+
+        @classmethod
+        def get_action_items(cls):
+            with cls._lock:
+                return tuple(sorted(cls._actions.items()))
+
+        @classmethod
+        def get_visible_action_items(cls):
+            visible_actions = list()
+            for tag, data in cls.get_action_items():
+                if cls.visible(tag):
+                    visible_actions.append((tag, data,))
+                    
+            return tuple(visible_actions)
+
+        @classmethod
+        def _action_exists(cls, tag):
+            if not cls.has_action(tag):
+                raise FNaSRValueError("There is no action with the tag '{}'.".format(tag))
+
+    class GlobalActionsFns(native_object):
+        @staticmethod
+        def start(item_tag):
+            require_system("player").current_player.inventory.use_if_condition(item_tag)
+
+        @staticmethod
+        def condition(item_tag):
+            player = require_system("player").current_player
+            if not player.inventory.has_item(item_tag):
+                return False, "Предмет не найден в инвентаре"
+
+            return Inventory.get_item(item_tag).condition()
+
+        @staticmethod
+        def visible(item_tag):
+            player = require_system("player").current_player
+            return player.has_tablet and player.inventory.has_item(item_tag)
 
     class HandlersActionTimers(GameObject):
         _instance = None
@@ -311,6 +409,9 @@ init -1 python in v1FNaSR:
                 if action_timer not in self._removed:
                     self._removed.append(action_timer)
 
+        def start(self):
+            require_system("player").current_player.inventory.add("small_battery_1")
+
         def update(self, dt):
             with self._lock:
                 for timer in self._added:
@@ -346,3 +447,27 @@ init -1 python in v1FNaSR:
                     timer.set_error(e)
 
     require_system("cycle").register(HandlersActionTimers())
+
+    GlobalActions.create_action(
+        "charge_tablet_large_battery_1",
+        "Зарядить планшет большой батареей",
+        lambda: GlobalActionsFns.start("large_battery_1"),
+        lambda: GlobalActionsFns.condition("large_battery_1"),
+        lambda: GlobalActionsFns.visible("large_battery_1"),
+    )
+
+    GlobalActions.create_action(
+        "charge_tablet_standard_battery_1",
+        "Зарядить планшет средней батареей",
+        lambda: GlobalActionsFns.start("standard_battery_1"),
+        lambda: GlobalActionsFns.condition("standard_battery_1"),
+        lambda: GlobalActionsFns.visible("standard_battery_1"),
+    )
+    
+    GlobalActions.create_action(
+        "charge_tablet_small_battery_1",
+        "Зарядить планшет маленькой батареей",
+        lambda: GlobalActionsFns.start("small_battery_1"),
+        lambda: GlobalActionsFns.condition("small_battery_1"),
+        lambda: GlobalActionsFns.visible("small_battery_1"),
+    )

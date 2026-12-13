@@ -31,8 +31,8 @@ screen V1MainGameInterfaceFNaSR:
         add v1FNaSR.InitImages.security_guard xalign 0.5
     use V1InfoNightScreenFNaSR(player, ns)
 
-    if not player.is_moving and not player.is_open_tablet and (player.current_location.door is None or player.current_location.door.is_open):
-        key "mouseup_3" action Show("V1ActionsFNaSR")
+    if not player.get_element(v1FNaSR.PlayerElement.ACTIONS).blocked and not player.is_moving and not player.is_open_tablet and (player.current_location.door is None or player.current_location.door.is_open):
+        key "mouseup_3" action Show("V1ActionsFNaSR", transition=dspr)
 
     if not player.is_open_tablet and not player.is_moving and not player.get_element(v1FNaSR.PlayerElement.MOVING).blocked and not player.is_open_action:
         key move_start_keys action (Function(player.set_moving, True), Function(v1FNaSR.screen_manager.show_screen, "move"))
@@ -297,7 +297,7 @@ screen V1ActionsFNaSR():
     default player = v1FNaSR.require_system("player").current_player
     default error_text = None
 
-    key ["mouseup_3", "K_ESCAPE"] action Hide("V1ActionsFNaSR")
+    key ["mouseup_3", "K_ESCAPE"] action Hide("V1ActionsFNaSR", transition=dspr)
 
     on "show" action SetField(player, "is_open_action", True)
     on "hide" action SetField(player, "is_open_action", False)
@@ -307,18 +307,43 @@ screen V1ActionsFNaSR():
         if not player.inventory:
             text "Пусто" style "v1_text_16_mod_button_FNaSR"
         else:
-            for tag in not player.inventory:
-                text v1FNaSR.Inventory.get_name_item(tag) style "v1_text_16_mod_button_FNaSR"
+            for tag, quantity in player.inventory.get_items():
+                $ item = player.inventory.get_item(tag)
+                text "({}) ".format(quantity) + item.name style "v1_text_16_mod_button_FNaSR"
 
     if error_text is not None:
         text error_text align(0.9, 0.9) style "v1_text_16_mod_button_FNaSR" text_align 0.5
 
     vbox align(0.5, 0.5):
+        $ global_actions = v1FNaSR.GlobalActions.get_visible_action_items()
         $ actions = player.current_location.get_actions()
         text "Действия локации" style "v1_text_24_style_FNaSR"
-        if not actions:
+        if not actions and not global_actions:
             text "Нет доступных действий" style "v1_text_16_mod_button_FNaSR" xalign 0.5
         else:
+            for tag, data in global_actions:
+                $ is_c, e_t = v1FNaSR.GlobalActions.condition(tag)
+
+                if is_c:
+                    textbutton data[0]:
+                        style "v1_move_location_button_FNaSR"
+                        text_style "v1_text_16_mod_button_FNaSR"
+                        text_xalign 0.5
+                        text_text_align 0.5
+                        xalign 0.5
+                        action Function(v1FNaSR.GlobalActions.start_if_condition, tag)
+                else:
+                    textbutton data[0]:
+                        sensitive True
+                        style "v1_move_location_button_FNaSR"
+                        text_style "v1_text_16_mod_button_FNaSR"
+                        text_xalign 0.5
+                        text_text_align 0.5
+                        xalign 0.5
+                        hovered SetScreenVariable("error_text", e_t)
+                        unhovered SetScreenVariable("error_text", None)
+                        action NullAction()
+
             for loc_action in actions:
                 $ is_condition, error_t = loc_action.condition(player.current_location.id)
 
