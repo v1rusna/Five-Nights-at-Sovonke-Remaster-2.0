@@ -1,8 +1,8 @@
+
 # -*- coding: utf-8 -*-
 # core/location/actions.rpy
 init -1 python in v1FNaSR:
     import threading as _threading
-    import weakref as _weakref
 
     class ConditionsAction(FNaSRException):
         def __init__(self, condition):
@@ -11,17 +11,6 @@ init -1 python in v1FNaSR:
 
     class ActionLocation(native_object):
         __slots__ = ("_tag", "_name", "_fn", "_condition_fn", "__weakref__",)
-
-        _tags = _weakref.WeakValueDictionary()
-        _tags_lock = _threading.RLock()
-
-        @classmethod
-        def _register(cls, action):
-            tag = action.tag
-            with cls._tags_lock:
-                if tag in cls._tags:
-                    raise FNaSRException("An action with the tag '{}' has already been created.".format(tag))
-                cls._tags[tag] = action
 
         def __init__(self, tag, name, fn, condition_fn=None):
             check.expect_type(tag, is_string, "tag", "строкой")
@@ -34,8 +23,6 @@ init -1 python in v1FNaSR:
             self._name = name
             self._fn = fn
             self._condition_fn = condition_fn
-
-            self._register(self)
 
         @property
         def tag(self):
@@ -74,27 +61,33 @@ init -1 python in v1FNaSR:
 
             raise ConditionsAction(text)
 
+        def __repr__(self):
+            return "ActionLocation(tag={}, name={})".format(self._tag, self._name)
+
     class ActionList(native_object):
-        __slots__ = ("_actions", "_action_by_tag", "_location_id", "__weakref__",)
+        __slots__ = ("_actions", "_action_by_tag", "_location_id", "_lock", "__weakref__",)
 
         def __init__(self, actions=None):
             self._actions = list()
             self._action_by_tag = dict()
             self._location_id = None
+            self._lock = _threading.RLock()
 
             if isinstance(actions, ActionList):
-                self._actions = list(actions._actions)
-                self._action_by_tag = dict(actions._action_by_tag)
-                self._location_id = actions._location_id
+                with actions._lock:
+                    self._actions = list(actions._actions)
+                    self._action_by_tag = dict(actions._action_by_tag)
+                    self._location_id = actions._location_id
             elif actions is not None:
                 check.expect_type(actions, lambda value: isinstance(value, (list, tuple)), "actions", "списком, кортежем или 'ActionList'")
                 for action in actions:
                     self.add(action)
 
         def set_location_id(self, location_id):
-            if self._location_id is not None:
-                raise FNaSRRuntimeError("Location ID is already set.")
-            self._location_id = LocationTools.normalize_id(location_id)
+            with self._lock:
+                if self._location_id is not None:
+                    raise FNaSRRuntimeError("Location ID is already set.")
+                self._location_id = LocationTools.normalize_id(location_id)
 
         def add(self, action):
             if not isinstance(action, ActionLocation):
@@ -102,169 +95,80 @@ init -1 python in v1FNaSR:
 
             tag = action.tag
 
-            if tag in self._action_by_tag:
-                raise FNaSRValueError("An action with the tag '{}' has already been added.".format(tag))
+            with self._lock:
+                if tag in self._action_by_tag:
+                    raise FNaSRValueError("An action with the tag '{}' has already been added.".format(tag))
 
-            self._actions.append(action)
-            self._action_by_tag[tag] = action
+                self._actions.append(action)
+                self._action_by_tag[tag] = action
 
         def pop(self, tag):
-            if tag not in self._action_by_tag:
-                raise FNaSRKeyError("No actions were found with the tag '{}'.".format(tag))
+            with self._lock:
+                if tag not in self._action_by_tag:
+                    raise FNaSRKeyError("No actions were found with the tag '{}'.".format(tag))
 
-            action = self._action_by_tag.pop(tag)
-            self._actions.remove(action)
+                action = self._action_by_tag.pop(tag)
+                self._remove_from_list(action)
 
-            return action
+                return action
 
         def remove(self, tag):
             self.pop(tag)
 
-        def has_action(self, tag):
-            return tag in self._action_by_tag
-
-        def call_action(self, tag):
-            action = self._action_by_tag.get(tag)
-            if action is None:
-                raise FNaSRKeyError("No actions were found with the tag '{}'.".format(tag))
-
-            action.call(self._location_id)
-
-        def safe_call_action(self, tag):
-            action = self._action_by_tag.get(tag)
-            if action is None:
-                raise FNaSRKeyError("No actions were found with the tag '{}'.".format(tag))
-
-            return action.safe_call(self._location_id)
-
-        def get_actions(self):
-            return tuple(self._actions)
-
-        def get_actions_tags(self):
-            return tuple(self._action_by_tag.keys())
-
-        def reset(self):
-            del self._actions[:]
-            self._action_by_tag.clear()
-
-    class ActionTimer(native_object):
-        """
-        Нужен для выполнения действия которое занимает какое то время и может быть прервано в любую секунду.
-        Вообще этот класс не обязательно для действий на локация.
-        """
-
-        __slots__ = (
-            "_fn", "_start_fn", "_stop_fn", "_time", "_location_id",
-            "_reusable", "_current_time", "_stop_event", "_error", "_completed",
-        )
-
-        def __init__(self, fn, time, location_id, start_fn=None, stop_fn=None, reusable=False):
-            location_id = LocationTools.normalize_id(location_id)
-            check.expect_type(fn, callable, "fn", "вызываемым")
-            check.expect_type(time, is_number, "time", "числом")
-            check.expect_value(time, lambda value: value >= 0.1, "time", "не меньше 0.1")
-            if start_fn is not None:
-                check.expect_type(start_fn, callable, "start_fn", "вызываемым или None")
-            if stop_fn is not None:
-                check.expect_type(stop_fn, callable, "stop_fn", "вызываемым или None")
-
-            self._fn = fn
-            self._start_fn = start_fn
-            self._stop_fn = stop_fn
-            self._time = float(time)
-            self._location_id = location_id
-            self._reusable = bool(reusable)
-            self._current_time = 0.0
-            self._stop_event = _threading.Event()
-            self._stop_event.set()
-            self._error = None
-            self._completed = False
-
-        @property
-        def is_active(self):
-            return not self._stop_event.is_set() and self._error is None
-
-        @property
-        def is_completed(self):
-            return self._completed
-
-        @property
-        def location_id(self):
-            return self._location_id
-
-        @property
-        def reusable(self):
-            return self._reusable
-
-        @property
-        def error(self):
-            return self._error
-
-        def update(self, dt):
-            if self._stop_event.is_set():
-                return
-
-            self._current_time += dt
-            if self._current_time >= self._time:
-                self._stop_event.set()
-                self._completed = True
-                self._fn(self._location_id)
-
-        def start(self):
-            if self._error is not None or not self._stop_event.is_set():
-                return False
-
-            if self._completed:
-                if not self._reusable:
+        def discard(self, tag):
+            with self._lock:
+                if tag not in self._action_by_tag:
                     return False
 
-                self._current_time = 0.0
-                self._completed = False
+                self.pop(tag)
+                return True
 
-            self._stop_event.clear()
+        def discard_action(self, action):
+            with self._lock:
+                if self._action_by_tag.get(action.tag) is not action:
+                    return False
 
-            try:
-                if self._start_fn is not None:
-                    self._start_fn(self._location_id)
-            except Exception as e:
-                self.set_error(e)
-                raise
+                self.pop(action.tag)
+                return True
 
-            return True
+        def has_action(self, tag):
+            with self._lock:
+                return tag in self._action_by_tag
 
-        def stop(self):
-            if self._error is not None or self._stop_event.is_set():
-                return False
+        def call_action(self, tag):
+            action, location_id = self._get_action_and_location(tag)
+            action.call(location_id)
 
-            self._stop_event.set()
+        def safe_call_action(self, tag):
+            action, location_id = self._get_action_and_location(tag)
+            return action.safe_call(location_id)
 
-            try:
-                if self._stop_fn is not None:
-                    self._stop_fn(self._location_id)
-            except Exception as e:
-                self.set_error(e)
-                raise
+        def get_actions(self):
+            with self._lock:
+                return tuple(self._actions)
 
-            return True
+        def get_actions_tags(self):
+            with self._lock:
+                return tuple(action.tag for action in self._actions)
 
         def reset(self):
-            try:
-                self.stop()
-            except Exception as e:
-                self.set_error(e)
+            with self._lock:
+                del self._actions[:]
+                self._action_by_tag.clear()
 
-            self._current_time = 0.0
-            self._completed = False
+        def _get_action_and_location(self, tag):
+            with self._lock:
+                action = self._action_by_tag.get(tag)
+                if action is None:
+                    raise FNaSRKeyError("No actions were found with the tag '{}'.".format(tag))
 
-        def set_error(self, msg):
-            self._error = str(msg)
-            self._stop_event.set()
+                return action, self._location_id
 
-        def clear_error(self):
-            self._error = None
-
-        def __repr__(self):
-            return "ActionTimer(time={}, location_id={}, reusable={})".format(self._time, self._location_id, self._reusable)
+        def _remove_from_list(self, action):
+            for index, item in enumerate(self._actions):
+                if item is action:
+                    del self._actions[index]
+                    return
 
     class GlobalActions(native_object):
         _actions = dict()
@@ -409,9 +313,6 @@ init -1 python in v1FNaSR:
                 if action_timer not in self._removed:
                     self._removed.append(action_timer)
 
-        def start(self):
-            require_system("player").current_player.inventory.add("small_battery_1")
-
         def update(self, dt):
             with self._lock:
                 for timer in self._added:
@@ -471,3 +372,46 @@ init -1 python in v1FNaSR:
         lambda: GlobalActionsFns.condition("small_battery_1"),
         lambda: GlobalActionsFns.visible("small_battery_1"),
     )
+
+init python in v1FNaSR:
+    def _global_actions(context):
+        info = []
+        for tag, data in GlobalActions.get_action_items():
+            info.append("- tag: {}\ntext: {}\ncondition: {}\nvisible: {}".format(
+                tag,
+                data[0],
+                data[2]()[0],
+                data[3]()
+            ))
+        return "\n".join(info)
+
+    def _actions_in_location(context):
+        info = []
+        for loc_action in context.pm.current_player.current_location.action_list.get_actions():
+            info.append("- tag: {}\ntext: {}\ncondition: {}".format(
+                loc_action.tag,
+                loc_action.name,
+                loc_action.condition(context.pm.current_player.current_location.id)[0]
+            ))
+        return "\n".join(info)
+
+    _ds = DebugSection(
+        DebugFold(
+            "Глобальные действия",
+            DebugText(_global_actions),
+            expanded=True
+        ),
+        DebugFold(
+            "Локальные действия",
+            DebugText(_actions_in_location),
+            expanded=True
+        ),
+        condition=lambda context: context.pm.current_player.current_location is not None,
+        order=2
+    )
+
+    _ds.context.pm = require_system("player")
+    debug.add_element(_ds, group="Location")
+    del _ds
+    del _actions_in_location
+    del _global_actions

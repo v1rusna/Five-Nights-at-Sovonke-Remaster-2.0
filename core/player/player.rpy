@@ -179,6 +179,32 @@ init -1 python in v1FNaSR:
         def inventory(self):
             return self._inventory
 
+        def open_action(self):
+            if self._open_action:
+                return
+
+            self._open_action = True
+
+            action = renpy.store.Show("V1ActionsFNaSR", transition=renpy.store.dspr)
+
+            if is_main_thread():
+                renpy.display.behavior.run(action)
+            else:
+                main_executor.submit(renpy.display.behavior.run, action)
+
+        def close_action(self):
+            if not self._open_action:
+                return
+
+            self._open_action = False
+
+            action = renpy.store.Hide("V1ActionsFNaSR", transition=renpy.store.dspr)
+
+            if is_main_thread():
+                renpy.display.behavior.run(action)
+            else:
+                main_executor.submit(renpy.display.behavior.run, action)
+
         def get_element(self, element):
             try:
                 return self._element_enabled[element]
@@ -369,6 +395,7 @@ init python in v1FNaSR:
         DebugText(lambda context: "Player: {}".format(context.ps.current_player.id), style="v1_text_16_style_FNaSR"),
         DebugText(lambda context: "is moving: {}".format(context.ps.current_player.is_moving)),
         DebugText(lambda context: "under attack: {}".format(context.ps.current_player.under_attack)),
+        DebugText(lambda context: "inventory: {}".format(context.ps.current_player.inventory.get_items())),
         DebugButton(
             lambda context: "god mode: {}".format(context.ps.current_player.god_mode),
             _switch_player_god_mode

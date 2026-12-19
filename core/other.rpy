@@ -374,6 +374,10 @@ init -12 python in v1FNaSR:
 
     game = Game()
 
+    def run_sequence(*fns, **kwargs):
+        for fn in fns:
+            fn(**kwargs)
+
 init python in v1FNaSR:
 
     add_quit_fn(GlobalState.clear)

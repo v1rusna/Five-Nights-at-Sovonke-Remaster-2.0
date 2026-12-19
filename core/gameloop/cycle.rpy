@@ -6,6 +6,7 @@ init -5 python in v1FNaSR:
     import traceback as _traceback
     import collections as _collections
     import functools as _functools
+    import gc as _gc
 
     class FNaSRCycleError(FNaSRRuntimeError):
         pass
@@ -370,6 +371,8 @@ init -5 python in v1FNaSR:
 
             if transition_label is not None:
                 self._submit_transition(transition_label)
+
+            _gc.collect()
 
             if self._fatal_exc_info is not None:
                 self._error_log.append("GameCycle перешёл в FAILED:\n" +"".join(_traceback.format_exception(*self._fatal_exc_info)))

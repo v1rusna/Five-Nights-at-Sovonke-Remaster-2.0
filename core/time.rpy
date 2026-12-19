@@ -42,6 +42,7 @@ init python in v1FNaSR:
 
     class Timer(ResetLogic):
         MAX_REPETITIONS = 10
+
         def __init__(self, fn, seconds, repetitions=1):
             if not callable(fn):
                 raise FNaSRTypeError("fn должен быть вызываемым, передано: {}.".format(type(fn)))
@@ -82,6 +83,10 @@ init python in v1FNaSR:
         def remaining(self):
             return max(0.0, self._seconds - self._current_time)
 
+        @property
+        def progress(self):
+            return min(100.0, self._current_time / self._seconds * 100.0)
+
         def set_seconds(self, seconds):
             if not is_number(seconds):
                 raise FNaSRTypeError("seconds должен быть числом, передано: {}.".format(type(seconds)))
@@ -115,6 +120,9 @@ init python in v1FNaSR:
                 self._repetitions -= 1
                 if self._repetitions <= 0:
                     return
+
+        def reset_time(self):
+            self._current_time = 0.0
 
         def __repr__(self):
             return "Timer(fn={}, seconds={}, repetitions={})".format(
@@ -254,10 +262,7 @@ init python in v1FNaSR:
                     log.error("GameTime | timer error", exc)
 
     register_system("time", GameTime())
-    _cycle = get_system("cycle")
-    if _cycle is not None:
-        _cycle.register(require_system("time"))
-    del _cycle
+    require_system("cycle").register(require_system("time"))
 
 init python in v1FNaSR:
     _dst = DebugSection(

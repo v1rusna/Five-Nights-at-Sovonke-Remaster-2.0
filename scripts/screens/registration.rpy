@@ -58,6 +58,7 @@ init python:
     v1FNaSR.screen_manager.register_screen("game_interface", "V1MainGameInterfaceFNaSR")
     v1FNaSR.screen_manager.register_screen("move", ["V1MoveScreenFNaSR", "V1MovingAnotherLocationFNaSR"], callback=_v1_move_screen_callback)
     v1FNaSR.screen_manager.register_screen("actions", "V1ActionsFNaSR")
+    v1FNaSR.screen_manager.register_screen("progress", "V1ProgressBarFNaSR")
 
     del _v1_tablet_screen_callback
     del _v1_move_screen_callback

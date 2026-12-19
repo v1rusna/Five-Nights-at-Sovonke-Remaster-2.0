@@ -1324,7 +1324,7 @@ init -2 python in v1FNaSR:
             self._move_module.move(context)
 
         def _handle_render_button(self, context):
-            if not self._player.is_open_tablet:
+            if not self._player.is_open_tablet or not self._player.current_location.tablet.enabled_system:
                 self._hide()
                 return
 
@@ -2050,7 +2050,7 @@ init -2 python in v1FNaSR:
         def get_debug_list_texts(self, enemy_context):
             steps_left = self._move_module.steps_left if self._move_module is not None else None
             return [
-                "steps left: {}=={}".format(self._move_module.steps_left, self._steps_left),
+                "steps left: {}=={}".format(steps_left, self._steps_left),
                 "is play: {}".format(self._is_play)
             ]
                 
@@ -2683,7 +2683,7 @@ init -2 python in v1FNaSR:
                 self._hide_all_noise_buttons()
                 return
 
-            if player.is_open_tablet and player_location.tablet.enabled_system and player_location.tablet.selected == self._location_id:
+            if player_location.tablet.enabled_system and player.is_open_tablet and player_location.tablet.enabled_system and player_location.tablet.selected == self._location_id:
                 self._show_noise_text()
             else:
                 self._hide_noise_text()

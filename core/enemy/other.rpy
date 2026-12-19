@@ -586,6 +586,7 @@ init -4 python in v1FNaSR:
                     if generator._player.has_bulb and generator._player.current_location.bulb.is_on:
                         generator._player.current_location.bulb.switch_off()
                     generator._player.get_element(PlayerElement.BULB).block("generator")
+                    update_ui()
 
         @classmethod
         def enable(cls, blocker):
@@ -597,6 +598,7 @@ init -4 python in v1FNaSR:
                 if cls.is_enable():
                     if generator._player is not None:
                         generator._player.get_element(PlayerElement.BULB).unblock("generator")
+                        update_ui()
 
         @classmethod
         def is_enable(cls):

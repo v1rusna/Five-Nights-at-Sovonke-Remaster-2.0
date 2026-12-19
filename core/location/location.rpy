@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # core/location/location.rpy
-init python in v1FNaSR:
+init -2 python in v1FNaSR:
     audio.register_channel("location_ambience", "ambience", loop=True)
 
     import threading as _threading

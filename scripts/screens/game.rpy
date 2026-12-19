@@ -153,8 +153,8 @@ screen V1CameraMapScreenFNaSR:
             activate_sound v1FNaSR.resources.sounds.ui["button_c"]
             action [SetField(tablet, "enabled_system", False), Function(v1FNaSR.audio.stop, "camera_static", fadeout=0.1)]
 
+        add v1FNaSR.InitImages.door_hold_vignette
         add "v1_C_static_entire_FNaSR" at v1_dynamic_camera_static_t_FNaSR()
-
         add v1FNaSR.InitImages.camera_frame
 
         add v1FNaSR.InitImages.lightning align (0.022, 0.038)
@@ -366,4 +366,39 @@ screen V1ActionsFNaSR():
                         hovered SetScreenVariable("error_text", error_t)
                         unhovered SetScreenVariable("error_text", None)
                         action NullAction()
+
+screen V1ProgressBarFNaSR(current_value_fn, stop_fn=None, stop_text="Стоп", update_time=0.033):
+    timer update_time repeat True action Function(renpy.restart_interaction)
+
+    add v1FNaSR.InitImages.door_hold_vignette
+    if v1FNaSR.ViewportManager.is_initialized():
+        default viewport = v1FNaSR.ViewportManager.current()
+        default width = int(round(viewport.scale_scalar(1920)))
+        default height = int(round(viewport.scale_scalar(20)))
+    else:
+        default width = 1920
+        default height = 20
+
+    if stop_fn is not None:
+        textbutton stop_text:
+            align(0.5, 0.5)
+            style "v1_move_location_button_FNaSR"
+            text_style "v1_text_24_mod_button_FNaSR"
+            action Function(stop_fn)
+
+    use v1_center_progress(current_value_fn(), width=width, height=height)
+
+screen v1_center_progress(value, width=600, height=20):
+    $ value = max(0.0, min(100.0, float(value)))
+
+    $ half_width = width // 2
+    $ fill_width = int(half_width * value / 100.0)
+
+    fixed:
+        xsize width
+        ysize height
+
+        add Solid("#333333") xsize width ysize height
+        add Solid("#d3d3d3") xsize fill_width ysize height xpos (width - fill_width)
+        add Solid("#d3d3d3") xsize fill_width ysize height xpos 0
 

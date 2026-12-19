@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
 # scripts/main.rpy
+
+# Код который получился мне не очень нравится, у меня появилась ещё одна идея реализации
+# но переписывать код в третий раз я не намерен, что получилось то получилось
+
 init:
     $ _v1_size_style_text_mod = 16 if renpy.android or renpy.ios else 24
     style _v1_text_mod_style_FNaSR:
